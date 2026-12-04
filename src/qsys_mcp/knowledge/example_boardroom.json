@@ -1,0 +1,1160 @@
+{
+ "description": "Boardroom, 8 x 6 m, 10-12 people: 2 ceiling mics with AEC, Teams/Zoom PC on USB (audio + HID mute sync), laptop input, 4 ceiling speakers, touch panel.",
+ "core": {
+  "model": "Core 8 Flex"
+ },
+ "usb_sound_cards": 1,
+ "pages": [
+  "Boardroom Audio"
+ ],
+ "components": [
+  {
+   "name": "FLEX_IN",
+   "x": 40,
+   "y": 60,
+   "values": {
+    "channel_1_preamp_gain": 36,
+    "channel_2_preamp_gain": 36,
+    "channel_1_sensitivity": -12,
+    "channel_2_sensitivity": -12,
+    "channel_1_phantom_power": true,
+    "channel_2_phantom_power": true,
+    "channel_1_flex_input_enable": true,
+    "channel_2_flex_input_enable": true,
+    "channel_3_flex_input_enable": true,
+    "channel_4_flex_input_enable": true,
+    "channel_5_flex_input_enable": false,
+    "channel_6_flex_input_enable": false,
+    "channel_7_flex_input_enable": false,
+    "channel_8_flex_input_enable": false
+   },
+   "script_access": "None",
+   "inventory": "Flex In"
+  },
+  {
+   "name": "FLEX_OUT",
+   "x": 1940,
+   "y": 560,
+   "values": {
+    "channel_1_flex_output_enable": false,
+    "channel_2_flex_output_enable": false,
+    "channel_3_flex_output_enable": false,
+    "channel_4_flex_output_enable": false,
+    "channel_5_flex_output_enable": true,
+    "channel_6_flex_output_enable": true,
+    "channel_7_flex_output_enable": true,
+    "channel_8_flex_output_enable": true
+   },
+   "script_access": "None",
+   "inventory": "Flex Out"
+  },
+  {
+   "name": "USB_RX_CONF",
+   "x": 40,
+   "y": 760,
+   "script_access": "None",
+   "inventory": "USB Sound Card 1 In"
+  },
+  {
+   "name": "USB_TX_CONF",
+   "x": 1760,
+   "y": 120,
+   "script_access": "None",
+   "inventory": "USB Sound Card 1 Out"
+  },
+  {
+   "name": "USB_HID_CONF",
+   "x": 260,
+   "y": 1000,
+   "script_access": "Script",
+   "inventory": "HID Conferencing"
+  },
+  {
+   "name": "MIC_01_HPF",
+   "x": 260,
+   "y": 40,
+   "class": "filter_highpass",
+   "properties": {
+    "multi_channel_type": 1
+   },
+   "values": {
+    "frequency": 100
+   },
+   "script_access": "None"
+  },
+  {
+   "name": "MIC_01_EQ",
+   "x": 460,
+   "y": 40,
+   "class": "equalizer_parametric",
+   "properties": {
+    "multi_channel_type": 1,
+    "n_bands": 4
+   },
+   "script_access": "None"
+  },
+  {
+   "name": "AEC_01",
+   "x": 680,
+   "y": 40,
+   "class": "acoustic_echo_canceler_simd",
+   "properties": {
+    "channel_count": 1
+   },
+   "script_access": "None"
+  },
+  {
+   "name": "MIC_02_HPF",
+   "x": 260,
+   "y": 220,
+   "class": "filter_highpass",
+   "properties": {
+    "multi_channel_type": 1
+   },
+   "values": {
+    "frequency": 100
+   },
+   "script_access": "None"
+  },
+  {
+   "name": "MIC_02_EQ",
+   "x": 460,
+   "y": 220,
+   "class": "equalizer_parametric",
+   "properties": {
+    "multi_channel_type": 1,
+    "n_bands": 4
+   },
+   "script_access": "None"
+  },
+  {
+   "name": "AEC_02",
+   "x": 680,
+   "y": 220,
+   "class": "acoustic_echo_canceler_simd",
+   "properties": {
+    "channel_count": 1
+   },
+   "script_access": "None"
+  },
+  {
+   "name": "MIC_INPUT_METER",
+   "x": 260,
+   "y": 400,
+   "class": "meter2",
+   "properties": {
+    "multi_channel_type": 3,
+    "multi_channel_count": 2
+   },
+   "script_access": "None"
+  },
+  {
+   "name": "CONF_AUTOMIXER",
+   "x": 900,
+   "y": 100,
+   "class": "auto_mixer_gating_adaptive",
+   "properties": {
+    "n_channels": 2,
+    "output_choice": 3
+   },
+   "script_access": "None"
+  },
+  {
+   "name": "CONF_TX_LEVELER",
+   "x": 1120,
+   "y": 120,
+   "class": "leveler2",
+   "properties": {
+    "multi_channel_type": 1
+   },
+   "script_access": "None"
+  },
+  {
+   "name": "CONF_TX_COMP",
+   "x": 1340,
+   "y": 120,
+   "class": "compressor",
+   "properties": {
+    "multi_channel_type": 1
+   },
+   "values": {
+    "ratio": 2
+   },
+   "script_access": "None"
+  },
+  {
+   "name": "MIC_MUTE",
+   "x": 1550,
+   "y": 120,
+   "class": "gain",
+   "properties": {
+    "multi_channel_type": 1
+   },
+   "values": {
+    "mute": true
+   },
+   "script_access": "Script"
+  },
+  {
+   "name": "TX_METER",
+   "x": 1760,
+   "y": 300,
+   "class": "meter2",
+   "properties": {
+    "multi_channel_type": 1
+   },
+   "script_access": "None"
+  },
+  {
+   "name": "LAPTOP_AUDIO_IN",
+   "x": 460,
+   "y": 560,
+   "class": "gain",
+   "properties": {
+    "multi_channel_type": 2
+   },
+   "values": {
+    "gain": -6,
+    "mute": true
+   },
+   "script_access": "Script"
+  },
+  {
+   "name": "CONF_RX_LEVEL",
+   "x": 460,
+   "y": 760,
+   "class": "gain",
+   "properties": {
+    "multi_channel_type": 2
+   },
+   "values": {
+    "gain": -6
+   },
+   "script_access": "Script"
+  },
+  {
+   "name": "ROOM_PROGRAM_MIX",
+   "x": 680,
+   "y": 620,
+   "class": "mixer",
+   "properties": {
+    "n_inputs": 4,
+    "n_outputs": 1
+   },
+   "values": {
+    "input_1_output_1_gain": -6,
+    "input_2_output_1_gain": -6,
+    "input_3_output_1_gain": -6,
+    "input_4_output_1_gain": -6
+   },
+   "script_access": "None"
+  },
+  {
+   "name": "ROOM_MASTER_VOL",
+   "x": 900,
+   "y": 640,
+   "class": "gain",
+   "properties": {
+    "multi_channel_type": 1,
+    "max_gain": 0,
+    "min_gain": -100
+   },
+   "values": {
+    "gain": -20,
+    "mute": true
+   },
+   "script_access": "Script"
+  },
+  {
+   "name": "SPK_OUT_01",
+   "x": 1120,
+   "y": 520,
+   "class": "gain",
+   "properties": {
+    "multi_channel_type": 1,
+    "max_gain": 6
+   },
+   "script_access": "None"
+  },
+  {
+   "name": "SPK_OUT_02",
+   "x": 1120,
+   "y": 630,
+   "class": "gain",
+   "properties": {
+    "multi_channel_type": 1,
+    "max_gain": 6
+   },
+   "script_access": "None"
+  },
+  {
+   "name": "SPK_OUT_03",
+   "x": 1120,
+   "y": 740,
+   "class": "gain",
+   "properties": {
+    "multi_channel_type": 1,
+    "max_gain": 6
+   },
+   "script_access": "None"
+  },
+  {
+   "name": "SPK_OUT_04",
+   "x": 1120,
+   "y": 850,
+   "class": "gain",
+   "properties": {
+    "multi_channel_type": 1,
+    "max_gain": 6
+   },
+   "script_access": "None"
+  },
+  {
+   "name": "SPK_HPF",
+   "x": 1340,
+   "y": 560,
+   "class": "filter_highpass",
+   "properties": {
+    "multi_channel_type": 3,
+    "multi_channel_count": 4
+   },
+   "values": {
+    "frequency": 80
+   },
+   "script_access": "None"
+  },
+  {
+   "name": "SPK_EQ",
+   "x": 1550,
+   "y": 560,
+   "class": "equalizer_parametric",
+   "properties": {
+    "multi_channel_type": 3,
+    "multi_channel_count": 4,
+    "n_bands": 4
+   },
+   "script_access": "None"
+  },
+  {
+   "name": "SPK_LIMITER",
+   "x": 1760,
+   "y": 560,
+   "class": "limiter_peak",
+   "properties": {
+    "multi_channel_type": 3,
+    "multi_channel_count": 4
+   },
+   "values": {
+    "threshold_level": -10
+   },
+   "script_access": "None"
+  },
+  {
+   "name": "SPK_METER",
+   "x": 1940,
+   "y": 860,
+   "class": "meter2",
+   "properties": {
+    "multi_channel_type": 3,
+    "multi_channel_count": 4
+   },
+   "script_access": "None"
+  },
+  {
+   "name": "ROOM_MODE",
+   "x": 40,
+   "y": 1000,
+   "class": "device_controller_script",
+   "script_access": "External",
+   "text_controller": {
+    "controls": [
+     {
+      "name": "MeetingMode",
+      "type": "button",
+      "button_type": "toggle"
+     },
+     {
+      "name": "PresentationMode",
+      "type": "button",
+      "button_type": "toggle"
+     },
+     {
+      "name": "MasterMute",
+      "type": "button",
+      "button_type": "toggle"
+     },
+     {
+      "name": "MicMute",
+      "type": "button",
+      "button_type": "toggle"
+     },
+     {
+      "name": "ProgramEnable",
+      "type": "button",
+      "button_type": "toggle"
+     },
+     {
+      "name": "RoomOff",
+      "type": "button",
+      "button_type": "trigger"
+     },
+     {
+      "name": "VolumeUp",
+      "type": "button",
+      "button_type": "trigger"
+     },
+     {
+      "name": "VolumeDown",
+      "type": "button",
+      "button_type": "trigger"
+     },
+     {
+      "name": "MasterVolume",
+      "type": "knob",
+      "unit": "dB",
+      "min": -40,
+      "max": 0
+     },
+     {
+      "name": "RoomMode",
+      "type": "status_text"
+     },
+     {
+      "name": "StatusMessage",
+      "type": "status_text"
+     },
+     {
+      "name": "CallStatus",
+      "type": "status_text"
+     },
+     {
+      "name": "IdleLed",
+      "type": "led"
+     },
+     {
+      "name": "MeetingLed",
+      "type": "led"
+     },
+     {
+      "name": "PresentationLed",
+      "type": "led"
+     },
+     {
+      "name": "MicMutedLed",
+      "type": "led"
+     },
+     {
+      "name": "ProgramLed",
+      "type": "led"
+     },
+     {
+      "name": "PcConnectedLed",
+      "type": "led"
+     },
+     {
+      "name": "InCallLed",
+      "type": "led"
+     }
+    ],
+    "lua": "-- ROOM_MODE: boardroom control logic, v2 (Text Controller).\n-- States: Idle, Meeting, Presentation. \"Room Off\" is an action that makes the room safe\n-- (outputs muted, mic TX muted, laptop off) and returns to Idle.\n-- The DSP is the source of truth: panel feedback is read back from the DSP controls, and\n-- changes made elsewhere (QRC, another panel, the meeting app) are mirrored or, in Idle, refused.\n--\n-- Teams/Zoom mute sync uses the Core's USB HID Conferencing device (standard HID telephony):\n--   spk_led_off_hook / spk_led_mute / spk_led_connected are set BY the PC (call active, app muted, connected)\n--   spk_phone_mute is a button we press TO the PC; each press toggles the app's mute.\n\nlocal MIC_MUTE = Component.New(\"MIC_MUTE\")           -- conferencing TX mute (gain block)\nlocal MASTER   = Component.New(\"ROOM_MASTER_VOL\")    -- room master volume / mute\nlocal LAPTOP   = Component.New(\"LAPTOP_AUDIO_IN\")    -- laptop trim; its mute is the laptop on/off\nlocal CONF_RX  = Component.New(\"CONF_RX_LEVEL\")      -- far-end audio to the room\nlocal HID      = Component.New(\"USB_HID_CONF\")       -- Teams/Zoom call state and mute\n\nlocal DEFAULT_VOLUME = -20     -- dB, conservative start level for every session\nlocal MIN_VOLUME, MAX_VOLUME = -40, 0\nlocal VOLUME_STEP = 2\n\nlocal state = \"Idle\"\nlocal hostTogglePending = false\n\nlocal function clamp(v) return math.max(MIN_VOLUME, math.min(MAX_VOLUME, v)) end\nlocal function message(text) Controls.StatusMessage.String = text end\n\nlocal function inCall() return HID[\"spk_led_off_hook\"].Boolean end\n\n-- placeholder: no display is defined in this design. Replace with the display's driver\n-- (IP, RS-232 or CEC) once the model is known.\nlocal function setDisplayPower(on)\n  print(\"DISPLAY (placeholder, no display defined): \" .. (on and \"ON\" or \"OFF\"))\nend\n\n-- feedback is always derived from the DSP and HID controls, so the panel cannot disagree with them\nlocal function refresh()\n  local micMuted = MIC_MUTE[\"mute\"].Boolean\n  local laptopOn = not LAPTOP[\"mute\"].Boolean\n  Controls.MicMute.Boolean = micMuted\n  Controls.MicMute.Legend = micMuted and \"MICS MUTED\" or \"MICS LIVE\"\n  Controls.MicMutedLed.Boolean = micMuted\n  Controls.ProgramEnable.Boolean = laptopOn\n  Controls.ProgramLed.Boolean = laptopOn\n  Controls.MasterMute.Boolean = MASTER[\"mute\"].Boolean\n  Controls.MasterVolume.Value = clamp(MASTER[\"gain\"].Value)\n  Controls.MeetingMode.Boolean = (state == \"Meeting\")\n  Controls.PresentationMode.Boolean = (state == \"Presentation\")\n  Controls.IdleLed.Boolean = (state == \"Idle\")\n  Controls.MeetingLed.Boolean = (state == \"Meeting\")\n  Controls.PresentationLed.Boolean = (state == \"Presentation\")\n  Controls.RoomMode.String = string.upper(state)\n\n  local connected = HID[\"spk_led_connected\"].Boolean\n  Controls.PcConnectedLed.Boolean = connected\n  Controls.InCallLed.Boolean = inCall()\n  if not connected then\n    Controls.CallStatus.String = \"PC not connected\"\n  elseif not inCall() then\n    Controls.CallStatus.String = \"PC connected, no call\"\n  else\n    Controls.CallStatus.String = HID[\"spk_led_mute\"].Boolean and \"In call, muted\" or \"In call, mics live\"\n  end\nend\n\n-- ask the meeting app to match the room mute (one press of the HID mute button, then wait\n-- for the app to report back before pressing again)\nlocal function syncHostMute()\n  if not inCall() or hostTogglePending then return end\n  if HID[\"spk_led_mute\"].Boolean == MIC_MUTE[\"mute\"].Boolean then return end\n  hostTogglePending = true\n  print(\"HID: pressing phone mute so the app matches the room (\" .. (MIC_MUTE[\"mute\"].Boolean and \"mute\" or \"unmute\") .. \")\")\n  HID[\"spk_phone_mute\"].Boolean = true\n  Timer.CallAfter(function() HID[\"spk_phone_mute\"].Boolean = false end, 0.2)\n  Timer.CallAfter(function() hostTogglePending = false; syncHostMute() end, 1.5)\nend\n\nlocal function setMicMute(muted)\n  MIC_MUTE[\"mute\"].Boolean = muted\n  syncHostMute()\nend\n\nlocal function setMode(mode)\n  local previous = state\n  if mode == \"Idle\" then\n    setMicMute(true)\n    LAPTOP[\"mute\"].Boolean = true\n    CONF_RX[\"mute\"].Boolean = true\n    MASTER[\"mute\"].Boolean = true\n    MASTER[\"gain\"].Value = DEFAULT_VOLUME\n    setDisplayPower(false)\n    message(\"Room is idle. Choose Meeting or Presentation to start.\")\n  elseif mode == \"Meeting\" then\n    CONF_RX[\"mute\"].Boolean = false\n    MASTER[\"mute\"].Boolean = false\n    LAPTOP[\"mute\"].Boolean = true             -- far end is the focus; laptop can be re-enabled\n    if previous == \"Idle\" then setMicMute(false) end\n    setDisplayPower(true)\n    message(\"Meeting: microphones live to the call, call audio in the room.\")\n  elseif mode == \"Presentation\" then\n    CONF_RX[\"mute\"].Boolean = false           -- a call may continue alongside the presentation\n    MASTER[\"mute\"].Boolean = false\n    LAPTOP[\"mute\"].Boolean = false\n    -- mic TX stays as it was; entering from Idle keeps it muted (privacy)\n    setDisplayPower(true)\n    message(\"Presentation: laptop audio in the room.\")\n  else\n    error(\"unknown mode \" .. tostring(mode))\n  end\n  state = mode\n  print(\"ROOM_MODE \" .. previous .. \" -> \" .. mode)\n  refresh()\nend\n\nlocal function roomOff()\n  -- mute outputs first, then the mic send, then return to Idle\n  MASTER[\"mute\"].Boolean = true\n  setMicMute(true)\n  setMode(\"Idle\")\nend\n\nlocal function setVolume(db)\n  if state == \"Idle\" then\n    message(\"Start Meeting or Presentation to change the volume.\")\n  else\n    MASTER[\"gain\"].Value = clamp(db)\n  end\n  refresh()\nend\n\n-- user controls ------------------------------------------------------------------\n-- pressing the mode that is already active changes nothing (keeps the user's laptop/mute choices\n-- and doesn't resend display commands); it just restores the button feedback\nlocal function selectMode(mode)\n  if state == mode then refresh() else setMode(mode) end\nend\nControls.MeetingMode.EventHandler = function() selectMode(\"Meeting\") end\nControls.PresentationMode.EventHandler = function() selectMode(\"Presentation\") end\nControls.RoomOff.EventHandler = function() roomOff() end\n\nControls.MicMute.EventHandler = function(c)\n  if state == \"Idle\" then\n    message(\"Microphones stay muted while the room is idle.\")\n  else\n    setMicMute(c.Boolean)\n  end\n  refresh()\nend\n\nControls.ProgramEnable.EventHandler = function(c)\n  if state == \"Idle\" then\n    message(\"Start Meeting or Presentation to play laptop audio.\")\n  else\n    LAPTOP[\"mute\"].Boolean = not c.Boolean\n  end\n  refresh()\nend\n\nControls.MasterVolume.EventHandler = function(c) setVolume(c.Value) end\nControls.VolumeUp.EventHandler = function() setVolume(MASTER[\"gain\"].Value + VOLUME_STEP) end\nControls.VolumeDown.EventHandler = function() setVolume(MASTER[\"gain\"].Value - VOLUME_STEP) end\n\nControls.MasterMute.EventHandler = function(c)\n  if state ~= \"Idle\" then MASTER[\"mute\"].Boolean = c.Boolean end\n  refresh()\nend\n\n-- DSP changes made elsewhere: refuse unmuting while idle, otherwise mirror ------------\nlocal function guardIdle(component, control, after)\n  component[control].EventHandler = function(c)\n    if state == \"Idle\" and not c.Boolean then c.Boolean = true end\n    if after then after() end\n    refresh()\n  end\nend\nguardIdle(MIC_MUTE, \"mute\", syncHostMute)\nguardIdle(MASTER, \"mute\")\nguardIdle(LAPTOP, \"mute\")\nguardIdle(CONF_RX, \"mute\")\nMASTER[\"gain\"].EventHandler = function() refresh() end\n\n-- meeting app -> room -----------------------------------------------------------------\nHID[\"spk_led_mute\"].EventHandler = function(c)\n  if inCall() then\n    if state == \"Idle\" then\n      syncHostMute()                          -- room stays muted while idle; ask the app to mute too\n    elseif not hostTogglePending then\n      MIC_MUTE[\"mute\"].Boolean = c.Boolean    -- someone muted/unmuted in Teams/Zoom\n      print(\"HID: app \" .. (c.Boolean and \"muted\" or \"unmuted\") .. \", room follows\")\n    end\n  end\n  refresh()\nend\n\nHID[\"spk_led_off_hook\"].EventHandler = function()\n  print(\"HID: call \" .. (inCall() and \"started\" or \"ended\"))\n  syncHostMute()                              -- a new call starts with the app matching the room\n  refresh()\nend\n\nHID[\"spk_led_connected\"].EventHandler = function() refresh() end\n\nsetMode(\"Idle\")\n"
+   }
+  }
+ ],
+ "wires": [
+  [
+   "FLEX_IN.out.1",
+   "MIC_01_HPF.in.1"
+  ],
+  [
+   "FLEX_IN.out.1",
+   "MIC_INPUT_METER.in.1"
+  ],
+  [
+   "MIC_01_HPF.out.1",
+   "MIC_01_EQ.in.1"
+  ],
+  [
+   "MIC_01_EQ.out.1",
+   "AEC_01.in.Microphone"
+  ],
+  [
+   "ROOM_MASTER_VOL.out.1",
+   "AEC_01.in.Reference"
+  ],
+  [
+   "AEC_01.out.1",
+   "CONF_AUTOMIXER.in.1"
+  ],
+  [
+   "FLEX_IN.out.2",
+   "MIC_02_HPF.in.1"
+  ],
+  [
+   "FLEX_IN.out.2",
+   "MIC_INPUT_METER.in.2"
+  ],
+  [
+   "MIC_02_HPF.out.1",
+   "MIC_02_EQ.in.1"
+  ],
+  [
+   "MIC_02_EQ.out.1",
+   "AEC_02.in.Microphone"
+  ],
+  [
+   "ROOM_MASTER_VOL.out.1",
+   "AEC_02.in.Reference"
+  ],
+  [
+   "AEC_02.out.1",
+   "CONF_AUTOMIXER.in.2"
+  ],
+  [
+   "CONF_AUTOMIXER.out.Mix Output",
+   "CONF_TX_LEVELER.in.1"
+  ],
+  [
+   "CONF_TX_LEVELER.out.1",
+   "CONF_TX_COMP.in.1"
+  ],
+  [
+   "CONF_TX_COMP.out.1",
+   "MIC_MUTE.in.1"
+  ],
+  [
+   "MIC_MUTE.out.1",
+   "USB_TX_CONF.in.1"
+  ],
+  [
+   "MIC_MUTE.out.1",
+   "USB_TX_CONF.in.2"
+  ],
+  [
+   "MIC_MUTE.out.1",
+   "TX_METER.in.1"
+  ],
+  [
+   "FLEX_IN.out.3",
+   "LAPTOP_AUDIO_IN.in.1"
+  ],
+  [
+   "FLEX_IN.out.4",
+   "LAPTOP_AUDIO_IN.in.2"
+  ],
+  [
+   "LAPTOP_AUDIO_IN.out.1",
+   "ROOM_PROGRAM_MIX.in.3"
+  ],
+  [
+   "LAPTOP_AUDIO_IN.out.2",
+   "ROOM_PROGRAM_MIX.in.4"
+  ],
+  [
+   "USB_RX_CONF.out.1",
+   "CONF_RX_LEVEL.in.1"
+  ],
+  [
+   "USB_RX_CONF.out.2",
+   "CONF_RX_LEVEL.in.2"
+  ],
+  [
+   "CONF_RX_LEVEL.out.1",
+   "ROOM_PROGRAM_MIX.in.1"
+  ],
+  [
+   "CONF_RX_LEVEL.out.2",
+   "ROOM_PROGRAM_MIX.in.2"
+  ],
+  [
+   "ROOM_PROGRAM_MIX.out.1",
+   "ROOM_MASTER_VOL.in.1"
+  ],
+  [
+   "ROOM_MASTER_VOL.out.1",
+   "SPK_OUT_01.in.1"
+  ],
+  [
+   "SPK_OUT_01.out.1",
+   "SPK_HPF.in.1"
+  ],
+  [
+   "SPK_HPF.out.1",
+   "SPK_EQ.in.1"
+  ],
+  [
+   "SPK_EQ.out.1",
+   "SPK_LIMITER.in.1"
+  ],
+  [
+   "SPK_LIMITER.out.1",
+   "FLEX_OUT.in.5"
+  ],
+  [
+   "SPK_LIMITER.out.1",
+   "SPK_METER.in.1"
+  ],
+  [
+   "ROOM_MASTER_VOL.out.1",
+   "SPK_OUT_02.in.1"
+  ],
+  [
+   "SPK_OUT_02.out.1",
+   "SPK_HPF.in.2"
+  ],
+  [
+   "SPK_HPF.out.2",
+   "SPK_EQ.in.2"
+  ],
+  [
+   "SPK_EQ.out.2",
+   "SPK_LIMITER.in.2"
+  ],
+  [
+   "SPK_LIMITER.out.2",
+   "FLEX_OUT.in.6"
+  ],
+  [
+   "SPK_LIMITER.out.2",
+   "SPK_METER.in.2"
+  ],
+  [
+   "ROOM_MASTER_VOL.out.1",
+   "SPK_OUT_03.in.1"
+  ],
+  [
+   "SPK_OUT_03.out.1",
+   "SPK_HPF.in.3"
+  ],
+  [
+   "SPK_HPF.out.3",
+   "SPK_EQ.in.3"
+  ],
+  [
+   "SPK_EQ.out.3",
+   "SPK_LIMITER.in.3"
+  ],
+  [
+   "SPK_LIMITER.out.3",
+   "FLEX_OUT.in.7"
+  ],
+  [
+   "SPK_LIMITER.out.3",
+   "SPK_METER.in.3"
+  ],
+  [
+   "ROOM_MASTER_VOL.out.1",
+   "SPK_OUT_04.in.1"
+  ],
+  [
+   "SPK_OUT_04.out.1",
+   "SPK_HPF.in.4"
+  ],
+  [
+   "SPK_HPF.out.4",
+   "SPK_EQ.in.4"
+  ],
+  [
+   "SPK_EQ.out.4",
+   "SPK_LIMITER.in.4"
+  ],
+  [
+   "SPK_LIMITER.out.4",
+   "FLEX_OUT.in.8"
+  ],
+  [
+   "SPK_LIMITER.out.4",
+   "SPK_METER.in.4"
+  ]
+ ],
+ "ucis": [
+  {
+   "name": "Boardroom Touch Panel",
+   "pages": [
+    {
+     "name": "Room Control",
+     "color": "#FF1C1D21",
+     "elements": [
+      {
+       "type": "text",
+       "text": "BOARDROOM",
+       "x": 30,
+       "y": 20,
+       "w": 400,
+       "h": 50,
+       "color": "#FFFFFFFF",
+       "font_size": 30,
+       "align": "Left"
+      },
+      {
+       "type": "text",
+       "text": "Mode",
+       "x": 660,
+       "y": 24,
+       "w": 90,
+       "h": 44,
+       "color": "#FF9AA0A6",
+       "font_size": 16,
+       "align": "Right"
+      },
+      {
+       "type": "control",
+       "component": "ROOM_MODE",
+       "control": "RoomMode",
+       "x": 760,
+       "y": 24,
+       "w": 300,
+       "h": 44,
+       "style": "Text",
+       "color": "#FF2B2D33",
+       "text_color": "#FFFFFFFF",
+       "font_size": 20,
+       "corner_radius": 6
+      },
+      {
+       "type": "control",
+       "component": "ROOM_MODE",
+       "control": "StatusMessage",
+       "x": 30,
+       "y": 80,
+       "w": 1030,
+       "h": 34,
+       "style": "Text",
+       "color": "#FF1C1D21",
+       "text_color": "#FF9AA0A6",
+       "font_size": 14
+      },
+      {
+       "type": "control",
+       "component": "ROOM_MODE",
+       "control": "MeetingMode",
+       "x": 30,
+       "y": 130,
+       "w": 320,
+       "h": 110,
+       "label": "MEETING",
+       "color": "#FF2E7D32",
+       "off_color": "#FF3A3B40",
+       "text_color": "#FFFFFFFF",
+       "font_size": 24,
+       "corner_radius": 10
+      },
+      {
+       "type": "control",
+       "component": "ROOM_MODE",
+       "control": "PresentationMode",
+       "x": 385,
+       "y": 130,
+       "w": 320,
+       "h": 110,
+       "label": "PRESENTATION",
+       "color": "#FF1565C0",
+       "off_color": "#FF3A3B40",
+       "text_color": "#FFFFFFFF",
+       "font_size": 24,
+       "corner_radius": 10
+      },
+      {
+       "type": "control",
+       "component": "ROOM_MODE",
+       "control": "RoomOff",
+       "x": 740,
+       "y": 130,
+       "w": 320,
+       "h": 110,
+       "label": "ROOM OFF",
+       "color": "#FFC62828",
+       "off_color": "#FF5A2A2A",
+       "text_color": "#FFFFFFFF",
+       "font_size": 24,
+       "corner_radius": 10
+      },
+      {
+       "type": "control",
+       "component": "ROOM_MODE",
+       "control": "MeetingLed",
+       "x": 175,
+       "y": 250,
+       "w": 30,
+       "h": 30,
+       "color": "#FF4CAF50"
+      },
+      {
+       "type": "control",
+       "component": "ROOM_MODE",
+       "control": "PresentationLed",
+       "x": 530,
+       "y": 250,
+       "w": 30,
+       "h": 30,
+       "color": "#FF42A5F5"
+      },
+      {
+       "type": "control",
+       "component": "ROOM_MODE",
+       "control": "IdleLed",
+       "x": 885,
+       "y": 250,
+       "w": 30,
+       "h": 30,
+       "color": "#FFFFB300"
+      },
+      {
+       "type": "text",
+       "text": "Idle / standby",
+       "x": 820,
+       "y": 282,
+       "w": 160,
+       "h": 24,
+       "color": "#FF9AA0A6",
+       "font_size": 13,
+       "align": "Center"
+      },
+      {
+       "type": "text",
+       "text": "ROOM VOLUME",
+       "x": 30,
+       "y": 320,
+       "w": 300,
+       "h": 30,
+       "color": "#FFFFFFFF",
+       "font_size": 18,
+       "align": "Left"
+      },
+      {
+       "type": "control",
+       "component": "ROOM_MODE",
+       "control": "MasterVolume",
+       "x": 40,
+       "y": 360,
+       "w": 90,
+       "h": 400,
+       "style": "Fader",
+       "color": "#FFD6D9DE"
+      },
+      {
+       "type": "control",
+       "component": "ROOM_MODE",
+       "control": "MasterMute",
+       "x": 150,
+       "y": 360,
+       "w": 170,
+       "h": 60,
+       "label": "MUTE ROOM",
+       "color": "#FFC62828",
+       "text_color": "#FFFFFFFF",
+       "font_size": 18,
+       "corner_radius": 8,
+       "off_color": "#FF3A3B40"
+      },
+      {
+       "type": "control",
+       "component": "ROOM_MODE",
+       "control": "VolumeUp",
+       "x": 150,
+       "y": 430,
+       "w": 80,
+       "h": 60,
+       "label": "+",
+       "color": "#FF5F6368",
+       "text_color": "#FFFFFFFF",
+       "font_size": 26,
+       "corner_radius": 8,
+       "off_color": "#FF3A3B40"
+      },
+      {
+       "type": "control",
+       "component": "ROOM_MODE",
+       "control": "VolumeDown",
+       "x": 240,
+       "y": 430,
+       "w": 80,
+       "h": 60,
+       "label": "-",
+       "color": "#FF5F6368",
+       "text_color": "#FFFFFFFF",
+       "font_size": 26,
+       "corner_radius": 8,
+       "off_color": "#FF3A3B40"
+      },
+      {
+       "type": "text",
+       "text": "Speaker levels",
+       "x": 150,
+       "y": 500,
+       "w": 200,
+       "h": 24,
+       "color": "#FF9AA0A6",
+       "font_size": 13,
+       "align": "Left"
+      },
+      {
+       "type": "control",
+       "component": "SPK_METER",
+       "control": "meter_1",
+       "x": 150,
+       "y": 530,
+       "w": 34,
+       "h": 200,
+       "style": "Meter"
+      },
+      {
+       "type": "text",
+       "text": "SPK 1",
+       "x": 144,
+       "y": 734,
+       "w": 46,
+       "h": 22,
+       "color": "#FF9AA0A6",
+       "font_size": 11,
+       "align": "Center"
+      },
+      {
+       "type": "control",
+       "component": "SPK_METER",
+       "control": "meter_2",
+       "x": 192,
+       "y": 530,
+       "w": 34,
+       "h": 200,
+       "style": "Meter"
+      },
+      {
+       "type": "text",
+       "text": "SPK 2",
+       "x": 186,
+       "y": 734,
+       "w": 46,
+       "h": 22,
+       "color": "#FF9AA0A6",
+       "font_size": 11,
+       "align": "Center"
+      },
+      {
+       "type": "control",
+       "component": "SPK_METER",
+       "control": "meter_3",
+       "x": 234,
+       "y": 530,
+       "w": 34,
+       "h": 200,
+       "style": "Meter"
+      },
+      {
+       "type": "text",
+       "text": "SPK 3",
+       "x": 228,
+       "y": 734,
+       "w": 46,
+       "h": 22,
+       "color": "#FF9AA0A6",
+       "font_size": 11,
+       "align": "Center"
+      },
+      {
+       "type": "control",
+       "component": "SPK_METER",
+       "control": "meter_4",
+       "x": 276,
+       "y": 530,
+       "w": 34,
+       "h": 200,
+       "style": "Meter"
+      },
+      {
+       "type": "text",
+       "text": "SPK 4",
+       "x": 270,
+       "y": 734,
+       "w": 46,
+       "h": 22,
+       "color": "#FF9AA0A6",
+       "font_size": 11,
+       "align": "Center"
+      },
+      {
+       "type": "text",
+       "text": "MICROPHONES",
+       "x": 400,
+       "y": 320,
+       "w": 300,
+       "h": 30,
+       "color": "#FFFFFFFF",
+       "font_size": 18,
+       "align": "Left"
+      },
+      {
+       "type": "control",
+       "component": "ROOM_MODE",
+       "control": "MicMute",
+       "x": 400,
+       "y": 360,
+       "w": 300,
+       "h": 110,
+       "color": "#FFC62828",
+       "off_color": "#FF2E7D32",
+       "text_color": "#FFFFFFFF",
+       "font_size": 24,
+       "corner_radius": 10
+      },
+      {
+       "type": "control",
+       "component": "ROOM_MODE",
+       "control": "MicMutedLed",
+       "x": 400,
+       "y": 490,
+       "w": 30,
+       "h": 30,
+       "color": "#FFFF5252"
+      },
+      {
+       "type": "text",
+       "text": "Mics muted (far end cannot hear the room)",
+       "x": 440,
+       "y": 490,
+       "w": 300,
+       "h": 30,
+       "color": "#FF9AA0A6",
+       "font_size": 13,
+       "align": "Left"
+      },
+      {
+       "type": "text",
+       "text": "Mic send level",
+       "x": 400,
+       "y": 540,
+       "w": 200,
+       "h": 24,
+       "color": "#FF9AA0A6",
+       "font_size": 13,
+       "align": "Left"
+      },
+      {
+       "type": "control",
+       "component": "TX_METER",
+       "control": "meter_1",
+       "x": 400,
+       "y": 570,
+       "w": 300,
+       "h": 34,
+       "style": "Meter"
+      },
+      {
+       "type": "text",
+       "text": "LAPTOP AUDIO",
+       "x": 760,
+       "y": 320,
+       "w": 300,
+       "h": 30,
+       "color": "#FFFFFFFF",
+       "font_size": 18,
+       "align": "Left"
+      },
+      {
+       "type": "control",
+       "component": "ROOM_MODE",
+       "control": "ProgramEnable",
+       "x": 760,
+       "y": 360,
+       "w": 300,
+       "h": 110,
+       "label": "LAPTOP AUDIO",
+       "color": "#FF1565C0",
+       "off_color": "#FF3A3B40",
+       "text_color": "#FFFFFFFF",
+       "font_size": 24,
+       "corner_radius": 10
+      },
+      {
+       "type": "control",
+       "component": "ROOM_MODE",
+       "control": "ProgramLed",
+       "x": 760,
+       "y": 490,
+       "w": 30,
+       "h": 30,
+       "color": "#FF42A5F5"
+      },
+      {
+       "type": "text",
+       "text": "Laptop audio playing in room",
+       "x": 800,
+       "y": 490,
+       "w": 260,
+       "h": 30,
+       "color": "#FF9AA0A6",
+       "font_size": 13,
+       "align": "Left"
+      },
+      {
+       "type": "text",
+       "text": "CONFERENCE PC",
+       "x": 760,
+       "y": 560,
+       "w": 300,
+       "h": 30,
+       "color": "#FFFFFFFF",
+       "font_size": 18,
+       "align": "Left"
+      },
+      {
+       "type": "control",
+       "component": "ROOM_MODE",
+       "control": "PcConnectedLed",
+       "x": 760,
+       "y": 600,
+       "w": 30,
+       "h": 30,
+       "color": "#FF4CAF50"
+      },
+      {
+       "type": "text",
+       "text": "PC connected",
+       "x": 800,
+       "y": 600,
+       "w": 120,
+       "h": 30,
+       "color": "#FF9AA0A6",
+       "font_size": 13,
+       "align": "Left"
+      },
+      {
+       "type": "control",
+       "component": "ROOM_MODE",
+       "control": "InCallLed",
+       "x": 920,
+       "y": 600,
+       "w": 30,
+       "h": 30,
+       "color": "#FF4CAF50"
+      },
+      {
+       "type": "text",
+       "text": "In a call",
+       "x": 960,
+       "y": 600,
+       "w": 100,
+       "h": 30,
+       "color": "#FF9AA0A6",
+       "font_size": 13,
+       "align": "Left"
+      },
+      {
+       "type": "control",
+       "component": "ROOM_MODE",
+       "control": "CallStatus",
+       "x": 760,
+       "y": 640,
+       "w": 300,
+       "h": 34,
+       "style": "Text",
+       "color": "#FF2B2D33",
+       "text_color": "#FFFFFFFF",
+       "font_size": 14,
+       "corner_radius": 6
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

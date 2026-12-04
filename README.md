@@ -81,7 +81,7 @@ Ask for a system the way you'd brief a programmer. For example:
 
 Claude will usually:
 
-1. Read `qsys://spec-format` and probe the classes it needs.
+1. Call `guide('spec-format')` (and `guide('example')` for a full worked spec), then probe the classes it needs.
 2. Write a spec and build it to a new file.
 3. Read the file back and run `check_design` on it.
 4. Emulate it and test the control logic over QRC.
@@ -130,14 +130,21 @@ Because it relies on undocumented internals, any Designer update could break it.
 
 | Area | Tools |
 |---|---|
-| Learn | `designer_versions`, `probe_components` |
+| Learn | `guide`, `designer_versions`, `probe_components` |
+| Troubleshoot | `check_setup` |
 | Build and check | `build_design`, `read_design`, `check_design` |
 | Run | `designer_status`, `open_design`, `close_design`, `emulate_design`, `stop_emulation`, `list_dialogs`, `dialog_button`, `screenshot` |
 | Stored values | `calibrate_values` |
 | Runtime (QRC) | `qrc_status`, `qrc_list_components`, `qrc_get_controls`, `qrc_set_control`, `qrc_named_controls`, `qrc_set_named_control`, `qrc_watch` |
 | Lua | `lua_check`, `new_plugin` |
 
-There are three resources, `qsys://spec-format`, `qsys://lua-api` and `qsys://design-guide`, plus a `review_design` prompt.
+`guide` returns the reference docs: `spec-format`, `example`, `lua-api` and `design-guide`. They're also MCP resources (`qsys://spec-format` and so on), but some clients, Claude Desktop among them, don't let the model read resources itself, so the tool is what Claude normally uses. There's also a `review_design` prompt.
+
+## Troubleshooting
+
+- **Claude says it can't build UCIs, Lua or the full design.** It hasn't read the spec format. Ask it to call `guide('spec-format')` and `guide('example')` first. One `build_design` call writes the schematic, wiring, Lua and UCIs together.
+- **A build or read fails with a helper or Designer error.** Ask Claude to run `check_setup`. It tests every installed Designer version (preparing the helper, building a tiny design with a UCI, reading it back) and returns the exact error and step for each one.
+- **"Connection closed" when the client starts.** `uvx` isn't installed or isn't on PATH. See [Install](#install).
 
 ## Limits
 

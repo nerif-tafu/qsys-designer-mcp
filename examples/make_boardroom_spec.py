@@ -168,3 +168,12 @@ spec = {
 out = Path(__file__).with_name("boardroom.json")
 out.write_text(json.dumps(spec, indent=1), encoding="utf-8")
 print(f"{out}: {len(C)} components, {len(W)} wires, {len(E)} UCI elements")
+
+# The copy the server's guide tool serves, with the Lua inlined so it builds without spec_dir.
+for c in C:
+    tc = c.get("text_controller", {})
+    if "lua_file" in tc:
+        tc["lua"] = out.with_name(tc.pop("lua_file")).read_text(encoding="utf-8")
+packaged = Path(__file__).parents[1] / "src" / "qsys_mcp" / "knowledge" / "example_boardroom.json"
+packaged.write_text(json.dumps(spec, indent=1), encoding="utf-8")
+print(packaged)

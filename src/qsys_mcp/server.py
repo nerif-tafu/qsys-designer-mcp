@@ -23,13 +23,16 @@ from qsys_mcp.qrc.client import QrcClient, QrcError
 mcp = MCPServer(
     "qsys-designer",
     instructions=(
-        "Unofficial tools for building and testing Q-SYS designs. Workflow: read qsys://spec-format, "
+        "Unofficial tools for building and testing Q-SYS designs. A single build_design call writes the "
+        "whole design: schematic, wiring, stored values, Text Controller Lua and touch-panel UCIs. "
+        "Workflow: call guide('spec-format') first (and guide('example') for a complete worked spec), "
         "use probe_components to learn the classes you need (properties, pins, controls), write a spec, "
         "build_design to a NEW file, read_design + check_design to verify what was saved, then "
         "emulate_design and the qrc_* tools to test control logic. calibrate_values measures stored "
         "values on the engine. Never overwrite an existing design unless the user asked for that. "
         "Emulation has no audio: report signal paths as statically verified, not as heard. "
-        "Read qsys://lua-api before writing Lua and qsys://design-guide before reviewing a design."
+        "Call guide('lua-api') before writing Lua and guide('design-guide') before reviewing a design. "
+        "If a tool fails with a helper or Designer error, run check_setup and report its output."
     ),
 )
 
@@ -89,6 +92,50 @@ def designer_versions(version: str | None = None) -> dict:
 
 
 @tool(READ_ONLY)
+def check_setup() -> dict:
+    """Diagnose the install: for every Designer version found, prepare the helper (compiling it for 9.x),
+    build a tiny design with a UCI to a temporary file and read it back. Reports each step's result and
+    the full error text, plus the Python, cache and compiler details. Writes nothing outside a temp folder."""
+    import platform
+    import sys
+    import tempfile
+    import traceback
+    report: dict[str, Any] = {"python": sys.version.split()[0], "platform": platform.platform(),
+                              "package": str(resources.files("qsys_mcp")), "cache": str(headless.cache_dir()),
+                              "csc_found": headless.CSC.is_file(), "QSYS_DESIGNER_DIR": os.environ.get("QSYS_DESIGNER_DIR"),
+                              "versions": []}
+    spec = {"core": {"model": "Core 110f"}, "pages": ["Test"],
+            "components": [{"class": "gain", "name": "TEST_GAIN"}],
+            "ucis": [{"name": "Test UCI", "pages": [{"name": "Main", "elements": [
+                {"type": "control", "component": "TEST_GAIN", "control": "gain", "x": 20, "y": 20, "w": 40, "h": 120}]}]}]}
+    for inst in headless.installs():
+        v: dict[str, Any] = {"version": inst.version, "folder": str(inst.folder),
+                             "runtime": ".NET" if headless.is_dotnet_core(inst) else ".NET Framework"}
+        report["versions"].append(v)
+        step = "helper"
+        try:
+            v["helper"] = str(headless.helper_exe(inst))
+            step = "info"
+            info = headless.run({"command": "info"}, inst, timeout=120)
+            v["core_models"] = len(info.get("core_models", []))
+            with tempfile.TemporaryDirectory(prefix="qsys-mcp-check-") as tmp:
+                out = os.path.join(tmp, "check.qsys")
+                step = "build"
+                b = designs.build(spec, out, False, inst.version, None)
+                step = "read"
+                r = designs.summarise(designs.read(out), None, None)
+                v["build"] = {"bytes": b.get("bytes"), "uci_elements": b.get("uci_elements")}
+                v["read_back"] = {"components": len(r.get("components", [])), "ucis": len(r.get("ucis", []))}
+            v["ok"] = True
+        except Exception as e:  # report everything: this tool exists to surface the failure
+            v.update(ok=False, failed_at=step, error=f"{type(e).__name__}: {e}",
+                     traceback=traceback.format_exc()[-3000:])
+    if not report["versions"]:
+        report["error"] = "No Q-SYS Designer installation found under Program Files\\QSC. Set QSYS_DESIGNER_DIR."
+    return report
+
+
+@tool(READ_ONLY)
 def probe_components(classes: list[dict] | None = None, core_model: str | None = None, usb_sound_cards: int | None = None,
                      inventory: list[dict] | None = None, include_placeables: bool = False, include_controls: bool = True,
                      designer_version: str | None = None) -> dict:
@@ -117,7 +164,8 @@ def probe_components(classes: list[dict] | None = None, core_model: str | None =
 @tool(WRITES_FILE)
 def build_design(spec: dict, path: str, overwrite: bool = False, designer_version: str | None = None,
                  spec_dir: str | None = None) -> dict:
-    """Build a .qsys file from a spec (see qsys://spec-format), headlessly. Refuses to replace an
+    """Build a .qsys file from a spec (read guide('spec-format') first), headlessly. The spec covers
+    components, wiring, stored values, Text Controller Lua and UCIs (touch panels). Refuses to replace an
     existing file unless overwrite=True; only do that when the user asked for it. spec_dir is where
     relative lua_file paths are found. designer_version picks an install (e.g. '10.3'); default is
     the newest. Returns counts, warnings and any stored values whose taper is assumed."""
@@ -279,6 +327,22 @@ async def qrc_watch(component: str, controls: list[str], seconds: float = 3.0, i
 
 def _doc(name: str) -> str:
     return resources.files("qsys_mcp.knowledge").joinpath(name).read_text(encoding="utf-8")
+
+
+GUIDES = {"spec-format": "spec_format.md", "lua-api": "lua_api.md", "design-guide": "design_guide.md",
+          "example": "example_boardroom.json"}
+
+
+@tool(READ_ONLY)
+def guide(topic: str) -> str:
+    """Reference docs, as a tool so every client can read them (some, like Claude Desktop, don't let the
+    model read MCP resources). topic: 'spec-format' (the JSON spec build_design takes, including UCIs;
+    read this before writing any spec), 'example' (a complete working spec: boardroom with AEC, USB,
+    Lua state machine and a 41-element touch-panel UCI), 'lua-api' (Q-SYS Lua cheat sheet) or
+    'design-guide' (conventions and review checklist)."""
+    if topic not in GUIDES:
+        raise ValueError(f"Unknown topic {topic!r}; choose one of {sorted(GUIDES)}")
+    return _doc(GUIDES[topic])
 
 
 @mcp.resource("qsys://spec-format")

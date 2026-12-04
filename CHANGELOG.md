@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1 (2026-12-04)
+
+- New `guide` tool returns the spec format, a complete worked example (the boardroom spec, Lua inlined), the Lua cheat sheet and the design guide. These were only MCP resources before, which Claude Desktop doesn't let the model read, so Claude there never learned that a spec can include UCIs and Lua.
+- New `check_setup` tool tests every installed Designer version end to end (helper, tiny build with a UCI, read back) and returns the exact error and failing step.
+- Server instructions now say up front that one `build_design` call covers schematic, wiring, Lua and UCIs.
+
 ## 0.1.0 (2026-10-13)
 
 First public release.

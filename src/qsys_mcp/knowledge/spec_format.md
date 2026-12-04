@@ -1,6 +1,6 @@
 # Design spec format
 
-`build_design` takes a JSON spec and writes a new `.qsys` file through Designer's own libraries. No Designer window is needed. `examples/boardroom.json` in the repo is a complete worked example.
+`build_design` takes a JSON spec and writes a new `.qsys` file through Designer's own libraries. No Designer window is needed. `guide('example')` returns a complete worked example: the boardroom spec from the repo's `examples/boardroom.json`, with its Lua inlined.
 
 ```json
 {
