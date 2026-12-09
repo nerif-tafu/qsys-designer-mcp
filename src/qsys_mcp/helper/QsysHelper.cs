@@ -176,7 +176,36 @@ static class QsysHelper
             { "designer_version", DesignerVersion() },
             { "default_core", Convert.ToString(Q.Get(core, "CoreModelPretty")) },
             { "core_models", new JArray(Enum.GetNames(coreModelType)) },
-            { "inventory_types", new JArray(InventoryTypes().Select(t => t.Name)) } };
+            { "inventory_types", new JArray(InventoryTypes().Select(t => t.Name)) },
+            { "catalog", new JArray(CatalogItems().Where(c => !(bool)(Q.TryGet(c, "IsDiscontinued") ?? false))
+                .Select(c => Convert.ToString(Q.TryGet(c, "Category")) + ": " + Convert.ToString(Q.Get(c, "Name")))) } };
+    }
+
+    // Designer's own Add Inventory catalog (CatalogItem: Name, Category, Create). Many devices (NC-12x80 and
+    // the other Gen1 cameras, NV-32-H, HDMI I/O ...) have no parameterless constructor and are only built
+    // correctly by their catalog entry: an NC-12x80 is an OnVifCamera, not a GenericCamera with Model set.
+    static List<object> CatalogItems()
+    {
+        var cat = Q.T("QSC.QSys.Design.Inventory.Catalog");
+        var itemType = Q.T("QSC.QSys.Design.Inventory.CatalogItem");
+        var list = new List<object>();
+        foreach (var f in cat.GetFields(Q.All).Where(f => f.IsStatic))
+        {
+            var v = f.GetValue(null) as IEnumerable;
+            if (v == null || v is string) continue;
+            foreach (var x in v) if (x != null && itemType.IsInstanceOfType(x) && !list.Contains(x)) list.Add(x);
+        }
+        return list;
+    }
+
+    static object CreateFromCatalog(string name)
+    {
+        var items = CatalogItems();
+        var match = items.FirstOrDefault(c => string.Equals(Convert.ToString(Q.Get(c, "Name")), name, StringComparison.OrdinalIgnoreCase));
+        if (match == null) throw new Exception("no catalog item '" + name + "' (see designer_versions -> catalog)");
+        var create = Q.Get(match, "Create");
+        if (create == null) throw new Exception("catalog item '" + name + "' has no create handler");
+        return create.GetType().GetMethod("Invoke").Invoke(create, null);
     }
     static object _unused;
 
@@ -274,10 +303,20 @@ static class QsysHelper
 
     static object AddInventory(object doc, JObject spec)
     {
-        var typeName = (string)spec["type"];
-        var t = InventoryTypes().FirstOrDefault(x => x.Name == typeName);
-        if (t == null) throw new Exception("unknown inventory type '" + typeName + "' (see info.inventory_types)");
-        var item = Activator.CreateInstance(t, true);
+        object item;
+        string typeName;
+        if (spec["catalog"] != null)
+        {
+            item = CreateFromCatalog((string)spec["catalog"]);
+            typeName = item.GetType().Name;
+        }
+        else
+        {
+            typeName = (string)spec["type"];
+            var t = InventoryTypes().FirstOrDefault(x => x.Name == typeName);
+            if (t == null) throw new Exception("unknown inventory type '" + typeName + "' (see info.inventory_types, or use catalog)");
+            item = Activator.CreateInstance(t, true);
+        }
         ((IList)Q.Get(doc, "Inventory")).Add(item);
         if (spec["name"] != null) Q.Set(item, "Name", (string)spec["name"]);
         var set = spec["set"] as JObject;
