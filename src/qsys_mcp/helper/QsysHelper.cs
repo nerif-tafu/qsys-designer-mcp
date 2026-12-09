@@ -196,6 +196,7 @@ static class QsysHelper
         var core = Q.Get(doc, "Core");
         if (req["core_model"] != null) SetCoreModel(core, (string)req["core_model"]);
         if (req["usb_sound_cards"] != null) Q.Set(Q.Get(core, "UsbBridge"), "USBCount", (int)req["usb_sound_cards"]);
+        SetUsbBridge(core, req["core_usb_bridge"] as JObject, "core");
         var res = new JObject { { "designer_version", DesignerVersion() }, { "core", Convert.ToString(Q.Get(core, "CoreModelPretty")) } };
         var itemsInfo = new JArray();
         foreach (var inv in (req["inventory"] as JArray ?? new JArray()))
@@ -210,9 +211,14 @@ static class QsysHelper
                 object v = null; try { v = pi.GetValue(item, null); } catch { continue; }
                 props[pi.Name] = pt.IsEnum ? (JToken)(v + " (" + string.Join("|", Enum.GetNames(pt)) + ")") : JToken.FromObject(v ?? "");
             }
-            itemsInfo.Add(new JObject { { "type", item.GetType().Name }, { "name", Convert.ToString(Q.Get(item, "Name")) }, { "settable", props } });
+            var info = new JObject { { "type", item.GetType().Name }, { "name", Convert.ToString(Q.Get(item, "Name")) }, { "settable", props } };
+            var ub = UsbBridgeInfo(item);
+            if (ub != null) info["usb_bridge"] = ub;
+            itemsInfo.Add(info);
         }
         res["inventory_items"] = itemsInfo;
+        var coreUb = UsbBridgeInfo(core);
+        if (coreUb != null) res["core_usb_bridge"] = coreUb;
         var items = new JArray();
         foreach (var owner in new[] { core }.Concat(Q.L(Q.Get(doc, "Inventory")).Where(x => x != core)))
             foreach (var pi in Q.L(Q.TryGet(owner, "PlaceableItems")))
@@ -280,16 +286,51 @@ static class QsysHelper
         var item = Activator.CreateInstance(t, true);
         ((IList)Q.Get(doc, "Inventory")).Add(item);
         if (spec["name"] != null) Q.Set(item, "Name", (string)spec["name"]);
-        var set = spec["set"] as JObject;
-        if (set != null)
-            foreach (var kv in set)
-            {
-                var p = item.GetType().GetProperty(kv.Key, Q.All);
-                if (p == null) throw new Exception(typeName + " has no property " + kv.Key);
-                object v = p.PropertyType.IsEnum ? Enum.Parse(p.PropertyType, (string)kv.Value, true) : Convert.ChangeType(Scalar(kv.Value), p.PropertyType);
-                p.SetValue(item, v, null);
-            }
+        SetPublic(item, spec["set"] as JObject, typeName);
+        SetUsbBridge(item, spec["usb_bridge"] as JObject, typeName);
         return item;
+    }
+
+    // Sets public properties by name (enums by value name, case-insensitive).
+    static void SetPublic(object target, JObject set, string what)
+    {
+        if (set == null) return;
+        foreach (var kv in set)
+        {
+            var p = target.GetType().GetProperty(kv.Key, Q.All);
+            if (p == null || !p.CanWrite) throw new Exception(what + " has no settable property " + kv.Key);
+            var pt = Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType;
+            object v = pt.IsEnum ? Enum.Parse(pt, (string)kv.Value, true) : Convert.ChangeType(Scalar(kv.Value), pt);
+            p.SetValue(target, v, null);
+        }
+    }
+
+    // A device's USB bridging (Core, I/O-USB Bridge, NV-32-H, TSC-G3 ...): the USBBridge object behind its
+    // 'USB Audio Bridge' and 'USB Video Bridge' properties, e.g. {"USBSlotType": "Speakerphone",
+    // "SpeakerphoneMode": "WithEchoCancel", "VideoBridge": true, "VideoFormat": "UCC"}. Turning these on is
+    // what makes the device's USB Audio Bridge and USB Video Bridge placeables appear.
+    static void SetUsbBridge(object owner, JObject set, string what)
+    {
+        if (set == null) return;
+        var bridge = Q.TryGet(owner, "UsbBridge");
+        if (bridge == null) throw new Exception(what + " has no USB bridge");
+        SetPublic(bridge, set, what + " usb_bridge");
+    }
+
+    static JObject UsbBridgeInfo(object owner)
+    {
+        var bridge = Q.TryGet(owner, "UsbBridge");
+        if (bridge == null) return null;
+        var o = new JObject();
+        foreach (var name in new[] { "USBSlotType", "SpeakerphoneMode", "USBCount", "VideoBridge", "VideoFormat", "VideoAvailable" })
+        {
+            var pi = bridge.GetType().GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
+            if (pi == null) continue;
+            object v; try { v = pi.GetValue(bridge, null); } catch { continue; }
+            var pt = Nullable.GetUnderlyingType(pi.PropertyType) ?? pi.PropertyType;
+            o[name] = pt.IsEnum ? (JToken)(v + " (" + string.Join("|", Enum.GetNames(pt)) + ")") : JToken.FromObject(v ?? "");
+        }
+        return o;
     }
 
     // ---- build ------------------------------------------------------------------------
@@ -313,6 +354,7 @@ static class QsysHelper
             if (coreSpec["name"] != null) Q.Set(core, "Name", (string)coreSpec["name"]);
         }
         if (spec["usb_sound_cards"] != null) Q.Set(Q.Get(core, "UsbBridge"), "USBCount", (int)spec["usb_sound_cards"]);
+        if (coreSpec != null) SetUsbBridge(core, coreSpec["usb_bridge"] as JObject, "core");
         var inventory = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
         inventory[Convert.ToString(Q.Get(core, "Name"))] = core;
         foreach (JObject inv in (spec["inventory"] as JArray ?? new JArray()))

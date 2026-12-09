@@ -138,18 +138,22 @@ def check_setup() -> dict:
 @tool(READ_ONLY)
 def probe_components(classes: list[dict] | None = None, core_model: str | None = None, usb_sound_cards: int | None = None,
                      inventory: list[dict] | None = None, include_placeables: bool = False, include_controls: bool = True,
-                     designer_version: str | None = None) -> dict:
+                     designer_version: str | None = None, core_usb_bridge: dict | None = None) -> dict:
     """Learn component classes before using them. classes: [{"class": "mixer", "properties": {"n_inputs": 4}}]
     returns each class's resolved properties, pins (number + name) and controls (id, type, min/max).
     Unknown class names come back with an error, which is a safe way to test a name.
     include_placeables lists the Core's (and any inventory items') I/O blocks, e.g. 'Flex In',
-    'USB Sound Card 1 In', with their pins. Nothing is written."""
+    'USB Sound Card 1 In', with their pins. core_usb_bridge (and an inventory item's "usb_bridge") sets the
+    device's USB bridging, e.g. {"USBSlotType": "Speakerphone", "VideoBridge": true}; each item's current
+    bridging and its allowed values come back under "usb_bridge". Nothing is written."""
     req: dict[str, Any] = {"command": "probe", "classes": classes or [], "placeables": include_placeables,
                            "controls": include_controls}
     if core_model:
         req["core_model"] = core_model
     if usb_sound_cards is not None:
         req["usb_sound_cards"] = usb_sound_cards
+    if core_usb_bridge:
+        req["core_usb_bridge"] = core_usb_bridge
     if inventory:
         req["inventory"] = inventory
     out = headless.run(req, headless.pick(designer_version))
