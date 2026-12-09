@@ -350,6 +350,30 @@ static class QsysHelper
             pages[pageNames[i]] = page;
         }
 
+        // schematic graphics: section headings and group boxes, placed before the blocks so they sit behind them
+        int graphicCount = 0;
+        foreach (JObject gs in (spec["graphics"] as JArray ?? new JArray()))
+        {
+            var gpage = (string)gs["page"] ?? pageNames[0];
+            if (!pages.ContainsKey(gpage)) throw new Exception("graphic on unknown page '" + gpage + "'");
+            var layer = Q.L(Q.Get(pages[gpage], "Layers"))[0];
+            var kind = ((string)gs["type"] ?? "text").ToLowerInvariant();
+            if (kind == "text") UciText(layer, gs);
+            else if (kind == "group_box")
+            {
+                var gb = Activator.CreateInstance(Q.T("QSC.QSys.Design.Graphics.GroupBox"), true);
+                Q.Set(gb, "Label", (string)gs["text"] ?? "");
+                Place(gb, gs);
+                if (gs["color"] != null) Q.Set(gb, "TextColor", Q.C((string)gs["color"]));
+                if (gs["font_size"] != null) Q.Set(gb, "FontSize", (double)gs["font_size"]);
+                Q.Call(layer, "AddChild", gb);
+                var z = gb.GetType().GetProperty("ZOrder", Q.All);   // and below anything added later
+                if (z != null && z.CanWrite) z.SetValue(gb, Convert.ChangeType(-1000 - graphicCount, z.PropertyType), null);
+            }
+            else throw new Exception("graphic type '" + kind + "' (use text or group_box)");
+            graphicCount++;
+        }
+
         // components
         var comps = new Dictionary<string, object>(StringComparer.Ordinal);
         var compPage = new Dictionary<object, string>();
@@ -431,28 +455,6 @@ static class QsysHelper
             Q.Set(wire, "PinB", b);
             Q.Call(Q.L(Q.Get(pages[pa], "Layers"))[0], "AddChild", wire);
             wireCount++;
-        }
-
-        // schematic graphics: section headings and group boxes
-        int graphicCount = 0;
-        foreach (JObject gs in (spec["graphics"] as JArray ?? new JArray()))
-        {
-            var gpage = (string)gs["page"] ?? pageNames[0];
-            if (!pages.ContainsKey(gpage)) throw new Exception("graphic on unknown page '" + gpage + "'");
-            var layer = Q.L(Q.Get(pages[gpage], "Layers"))[0];
-            var kind = ((string)gs["type"] ?? "text").ToLowerInvariant();
-            if (kind == "text") UciText(layer, gs);
-            else if (kind == "group_box")
-            {
-                var gb = Activator.CreateInstance(Q.T("QSC.QSys.Design.Graphics.GroupBox"), true);
-                Q.Set(gb, "Label", (string)gs["text"] ?? "");
-                Place(gb, gs);
-                if (gs["color"] != null) Q.Set(gb, "TextColor", Q.C((string)gs["color"]));
-                if (gs["font_size"] != null) Q.Set(gb, "FontSize", (double)gs["font_size"]);
-                Q.Call(layer, "AddChild", gb);
-            }
-            else throw new Exception("graphic type '" + kind + "' (use text or group_box)");
-            graphicCount++;
         }
 
         // UCIs
