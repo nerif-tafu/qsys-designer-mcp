@@ -18,6 +18,14 @@
 
 - `core.model`: optional. Use a name from `designer_versions` → `core_models`, e.g. `Core110f`. Spaces and case don't matter. The default is Designer's default core (Core 8 Flex).
 - `usb_sound_cards`: optional. The number of USB audio bridge slots on the Core (each is 2 in / 2 out). Each one adds two placeables, `USB Sound Card N In` (audio from the PC) and `USB Sound Card N Out` (audio to the PC).
+- `core.usb_bridge` (and `usb_bridge` on an inventory item): optional. Sets the device's USB bridging, which is what makes its USB Audio Bridge and USB Video Bridge placeables appear. Keys are the bridging object's properties:
+  - `USBSlotType`: `None`, `Speakerphone`, `Soundcard`, `Both` or `Advanced`.
+  - `SpeakerphoneMode`: `WithEchoCancel` or `WithoutEchoCancel`.
+  - `VideoBridge`: `true` adds the `USB Video Bridge` placeable.
+  - `VideoFormat`: `ALL`, `SixtyHzFormats`, `UCC`, `HD`, `UCC_YUY2` or `HD_YUY2`.
+  - `USBCount`: the number of bridges in `Advanced` mode.
+
+  For example, a Teams PC on an I/O-USB Bridge: `{"type": "IoUsbBridge", "name": "EXP-001", "usb_bridge": {"USBSlotType": "Speakerphone", "VideoBridge": true}}`. `probe_components(core_usb_bridge=..., inventory=[...], include_placeables=true)` shows each device's current bridging, its allowed values and the placeables that appear.
 - `inventory`: optional extra inventory items. `type` is a class name from `designer_versions` → `inventory_types`. `name` names the item, and `set` sets public properties (e.g. `{"Count": 16}`). Check what an item offers with `probe_components(inventory=[...], include_placeables=true)`.
 
 ## components
