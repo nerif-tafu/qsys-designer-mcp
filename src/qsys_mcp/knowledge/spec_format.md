@@ -84,7 +84,7 @@ Section headings and group boxes on schematic pages, to make a page readable:
 {"page": "Mics", "type": "group_box", "text": "Room A", "x": -20, "y": 30, "w": 900, "h": 160}
 ```
 
-`type` is `text` (default) or `group_box`. Draw boxes around blocks, not under controls. `render_design` shows the result.
+`type` is `text` (default) or `group_box`. A group box takes `color` (its title text), `fill` and `stroke_color` as `#AARRGGBB`; give it a fill and a title colour that reads on it, since Designer's defaults are a dark title on no fill (e.g. `"fill": "#FFB5B9C5", "color": "#FF333333", "stroke_color": "#FF000000"`). Group boxes always sit behind the blocks. Draw boxes around blocks, not under controls. `render_design` shows the result.
 
 ## ucis
 

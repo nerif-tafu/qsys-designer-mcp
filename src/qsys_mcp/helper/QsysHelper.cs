@@ -365,6 +365,8 @@ static class QsysHelper
                 Q.Set(gb, "Label", (string)gs["text"] ?? "");
                 Place(gb, gs);
                 if (gs["color"] != null) Q.Set(gb, "TextColor", Q.C((string)gs["color"]));
+                if (gs["fill"] != null) Q.Set(gb, "Fill", Q.C((string)gs["fill"]));
+                if (gs["stroke_color"] != null) Q.Set(gb, "StrokeColor", Q.C((string)gs["stroke_color"]));
                 if (gs["font_size"] != null) Q.Set(gb, "FontSize", (double)gs["font_size"]);
                 Q.Call(layer, "AddChild", gb);
                 var z = gb.GetType().GetProperty("ZOrder", Q.All);   // and below anything added later
