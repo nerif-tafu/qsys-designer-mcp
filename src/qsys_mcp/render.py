@@ -53,14 +53,30 @@ def _fill(cls: str) -> tuple:
     return PROCESS
 
 
+PIN_PITCH = 8          # Designer's pin spacing at 100 %
+LINE = 12              # one line of block label
+BLOCK_W = 80
+
+
+def _label(c: dict) -> str:
+    return (c.get("user_label") or c.get("label") or c["name"]).replace("\x1d", "")
+
+
+def _size(c: dict) -> tuple[float, float]:
+    """The saved size, or Designer's own sizing when the file only holds the 80x80 placeholder
+    (headlessly built designs: Designer sizes blocks when it opens them)."""
+    w, h = c.get("w"), c.get("h")
+    if w and h and (w, h) != (80.0, 80.0):
+        return w, h
+    lines = len(textwrap.wrap(_label(c), 13)) or 1
+    pins = max(sum(p["dir"] == "in" for p in c["pins"]), sum(p["dir"] == "out" for p in c["pins"]))
+    return BLOCK_W, max(30, lines * LINE + 8, pins * PIN_PITCH + 12)
+
+
 def _pin_xy(c: dict, direction: str, index: int) -> tuple[float, float]:
-    pins = [p for p in c["pins"] if p["dir"] == direction]
-    n = max(len(pins), 1)
-    h = c.get("h") or max(40, 12 * n + 16)
-    top = c["y"] + 14                       # Designer keeps the first pin clear of the title
-    span = max(h - 20, 12 * n)
-    y = top + span * (index - 0.5) / n
-    x = c["x"] if direction == "in" else c["x"] + (c.get("w") or 100)
+    w, _ = _size(c)
+    y = c["y"] + 6 + PIN_PITCH * (index - 0.5)
+    x = c["x"] if direction == "in" else c["x"] + w
     return x, y
 
 
@@ -71,7 +87,7 @@ def render_page(design: dict, page: str, scale: float = 1.0, margin: int = 40) -
         raise ValueError(f"page {page!r} has nothing on it; pages: {design.get('pages')}")
     by_name = {c["name"]: c for c in comps}
 
-    boxes = [(c["x"], c["y"], c["x"] + (c.get("w") or 100), c["y"] + (c.get("h") or 60)) for c in comps]
+    boxes = [(c["x"], c["y"], c["x"] + _size(c)[0], c["y"] + _size(c)[1]) for c in comps]
     boxes += [(g["x"], g["y"], g["x"] + (g.get("w") or 100), g["y"] + (g.get("h") or 20)) for g in graphics]
     x0 = min(b[0] for b in boxes) - margin - 120     # room for signal tags on the left
     y0 = min(b[1] for b in boxes) - margin
@@ -80,7 +96,7 @@ def render_page(design: dict, page: str, scale: float = 1.0, margin: int = 40) -
     W, H = int((x1 - x0) * scale), int((y1 - y0) * scale)
     img = Image.new("RGB", (W, H), BG)
     d = ImageDraw.Draw(img)
-    f_label, f_small = _font(max(9, int(12 * scale))), _font(max(8, int(10 * scale)))
+    f_label, f_small = _font(max(8, int(10 * scale))), _font(max(8, int(9 * scale)))
 
     def T(x, y):
         return (x - x0) * scale, (y - y0) * scale
@@ -117,16 +133,15 @@ def render_page(design: dict, page: str, scale: float = 1.0, margin: int = 40) -
         d.line([T(*p) for p in pts], fill=WIRE, width=max(1, int(scale)))
 
     for c in comps:
-        x, y, w, h = c["x"], c["y"], c.get("w") or 100, c.get("h") or 60
+        x, y = c["x"], c["y"]
+        w, h = _size(c)
         d.rectangle([T(x, y), T(x + w, y + h)], fill=_fill(c["class"]), outline=(200, 200, 200))
-        label = (c.get("label") or c["name"]).replace("\x1d", "")
-        chars = max(8, int(w / 6.5))
-        lines = textwrap.wrap(label, chars)[: max(1, int(h / 13))]
-        ty = y + 3
+        lines = textwrap.wrap(_label(c), 13)
+        ty = y + 4
         for line in lines:
             tw = d.textlength(line, font=f_label) / scale
             d.text(T(x + (w - tw) / 2, ty), line, fill=TEXT, font=f_label)
-            ty += 13
+            ty += LINE
         for p in c["pins"]:
             px, py = _pin_xy(c, p["dir"], p["index"])
             r = 3 * scale

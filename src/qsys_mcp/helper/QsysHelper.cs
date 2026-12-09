@@ -706,6 +706,8 @@ static class QsysHelper
                 { "page", pageOf[c] }, { "script_access", Q.Get(c, "ScriptAccess").ToString() } };
             var pos = (System.Windows.Point)Q.Get(c, "Position");
             o["x"] = pos.X; o["y"] = pos.Y;
+            var userLabel = Convert.ToString(Q.TryGet(c, "UserLabel"));
+            if (!string.IsNullOrEmpty(userLabel)) o["user_label"] = userLabel;
             var csize = Q.TryGet(c, "Size");
             if (csize is System.Windows.Size) { o["w"] = ((System.Windows.Size)csize).Width; o["h"] = ((System.Windows.Size)csize).Height; }
             o["properties"] = Props(c);
