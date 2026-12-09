@@ -136,7 +136,9 @@ def _net8_helper(inst: Install) -> Path:
     designer_cfg = json.loads((inst.folder / "Q-Sys Designer.runtimeconfig.json").read_text(encoding="utf-8-sig"))
     opts = designer_cfg.get("runtimeOptions", {})
     frameworks = opts.get("frameworks") or [opts["framework"]]
-    digest = hashlib.sha256((inst.version + (pkg / "qhelper.dll").read_bytes().hex()[:4096] + json.dumps(frameworks)).encode()).hexdigest()[:12]
+    ships_formatters = (inst.folder / "System.Runtime.Serialization.Formatters.dll").is_file()
+    digest = hashlib.sha256((inst.version + (pkg / "qhelper.dll").read_bytes().hex()[:4096] + json.dumps(frameworks)
+                             + ("+formatters" if ships_formatters else "")).encode()).hexdigest()[:12]
     out_dir = cache_dir() / "helper" / f"{inst.version}-net-{digest}"
     exe = out_dir / "qhelper.exe"
     if exe.is_file():
@@ -148,7 +150,42 @@ def _net8_helper(inst: Install) -> Path:
     cfg = {"runtimeOptions": {"tfm": opts.get("tfm", "net8.0"), "frameworks": frameworks,
                               "configProperties": {"System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization": True}}}
     (out_dir / "qhelper.runtimeconfig.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    _ship_designer_formatters(inst, out_dir)
     return exe
+
+
+def _ship_designer_formatters(inst: Install, out_dir: Path) -> None:
+    """Designer 10.5+ runs on .NET 10, whose shared runtime carries only a stub
+    System.Runtime.Serialization.Formatters (8.1.0.0); Designer ships the working one (10.0.0.0)
+    beside its exe. Without it in the helper's deps.json the stub loads first and every Designer
+    type that touches BinaryFormatter fails with a manifest mismatch. Listing Designer's copy as an
+    app-local asset makes the host pick the higher version."""
+    src = inst.folder / "System.Runtime.Serialization.Formatters.dll"
+    if not src.is_file():
+        return
+    asm_ver, file_ver = _dotnet_versions(src)
+    (out_dir / src.name).write_bytes(src.read_bytes())
+    deps_path = out_dir / "qhelper.deps.json"
+    deps = json.loads(deps_path.read_text(encoding="utf-8-sig"))
+    target = deps["runtimeTarget"]["name"]
+    lib = f"System.Runtime.Serialization.Formatters/{asm_ver}"
+    deps["targets"][target]["qhelper/1.0.0"].setdefault("dependencies", {})["System.Runtime.Serialization.Formatters"] = asm_ver
+    deps["targets"][target][lib] = {"runtime": {src.name: {"assemblyVersion": asm_ver, "fileVersion": file_ver}}}
+    deps["libraries"][lib] = {"type": "project", "serviceable": False, "sha512": ""}
+    deps_path.write_text(json.dumps(deps, indent=2), encoding="utf-8")
+
+
+def _dotnet_versions(dll: Path) -> tuple[str, str]:
+    """Assembly version and file version of a .NET assembly, read through PowerShell."""
+    quoted = "'" + str(dll).replace("'", "''") + "'"
+    ps = (f"$p={quoted}; [Reflection.AssemblyName]::GetAssemblyName($p).Version.ToString(); "
+          "(Get-Item $p).VersionInfo.FileVersion")
+    r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+    lines = [l.strip() for l in r.stdout.splitlines() if l.strip()]
+    if r.returncode != 0 or len(lines) < 2:
+        raise HelperError(f"Could not read the version of {dll}: {r.stderr.strip()}")
+    return lines[0], lines[1]
 
 
 def helper_exe(inst: Install) -> Path:
