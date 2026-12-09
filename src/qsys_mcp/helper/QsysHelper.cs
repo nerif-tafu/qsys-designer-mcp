@@ -433,6 +433,28 @@ static class QsysHelper
             wireCount++;
         }
 
+        // schematic graphics: section headings and group boxes
+        int graphicCount = 0;
+        foreach (JObject gs in (spec["graphics"] as JArray ?? new JArray()))
+        {
+            var gpage = (string)gs["page"] ?? pageNames[0];
+            if (!pages.ContainsKey(gpage)) throw new Exception("graphic on unknown page '" + gpage + "'");
+            var layer = Q.L(Q.Get(pages[gpage], "Layers"))[0];
+            var kind = ((string)gs["type"] ?? "text").ToLowerInvariant();
+            if (kind == "text") UciText(layer, gs);
+            else if (kind == "group_box")
+            {
+                var gb = Activator.CreateInstance(Q.T("QSC.QSys.Design.Graphics.GroupBox"), true);
+                Q.Set(gb, "Label", (string)gs["text"] ?? "");
+                Place(gb, gs);
+                if (gs["color"] != null) Q.Set(gb, "TextColor", Q.C((string)gs["color"]));
+                if (gs["font_size"] != null) Q.Set(gb, "FontSize", (double)gs["font_size"]);
+                Q.Call(layer, "AddChild", gb);
+            }
+            else throw new Exception("graphic type '" + kind + "' (use text or group_box)");
+            graphicCount++;
+        }
+
         // UCIs
         int uciElements = 0;
         foreach (JObject us in (spec["ucis"] as JArray ?? new JArray())) uciElements += BuildUci(doc, us, comps);
@@ -442,7 +464,7 @@ static class QsysHelper
         Save(doc, path);
         return new JObject {
             { "path", path }, { "bytes", new FileInfo(path).Length }, { "designer_version", DesignerVersion() },
-            { "core", Convert.ToString(Q.Get(core, "CoreModelPretty")) }, { "components", comps.Count }, { "wires", wireCount }, { "signals", signalCount },
+            { "core", Convert.ToString(Q.Get(core, "CoreModelPretty")) }, { "components", comps.Count }, { "wires", wireCount }, { "signals", signalCount }, { "graphics", graphicCount },
             { "uci_elements", uciElements }, { "values", valuesOut }, { "warnings", warnings } };
     }
 
@@ -755,7 +777,7 @@ static class QsysHelper
                 var go = new JObject { { "type", k.GetType().Name }, { "page", Convert.ToString(Q.Get(page, "Title")) }, { "x", gpos.X }, { "y", gpos.Y } };
                 var gsize = Q.TryGet(k, "Size");
                 if (gsize is System.Windows.Size) { go["w"] = ((System.Windows.Size)gsize).Width; go["h"] = ((System.Windows.Size)gsize).Height; }
-                var text = Convert.ToString(Q.TryGet(k, "Text") ?? Q.TryGet(k, "Label"));
+                var text = Convert.ToString(Q.TryGet(k, "Label") ?? Q.TryGet(k, "Text"));
                 if (!string.IsNullOrEmpty(text)) go["text"] = text;
                 graphics.Add(go);
             }

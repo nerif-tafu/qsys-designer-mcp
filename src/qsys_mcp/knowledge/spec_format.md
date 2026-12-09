@@ -75,6 +75,17 @@ Write each wire as `["FROM.out.N", "TO.in.M"]`. A pin can be given by its 1-base
 - Each input takes one wire.
 - A plain wire's ends must be on the same page; a Signal Name's needn't.
 
+## graphics
+
+Section headings and group boxes on schematic pages, to make a page readable:
+
+```json
+{"page": "Mics", "type": "text", "text": "ROOM A", "x": 0, "y": 40, "w": 300, "h": 24, "font_size": 16, "align": "Left"}
+{"page": "Mics", "type": "group_box", "text": "Room A", "x": -20, "y": 30, "w": 900, "h": 160}
+```
+
+`type` is `text` (default) or `group_box`. Draw boxes around blocks, not under controls. `render_design` shows the result.
+
 ## ucis
 
 ```json
