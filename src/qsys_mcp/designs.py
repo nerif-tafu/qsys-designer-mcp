@@ -67,10 +67,15 @@ def validate(spec: dict, base_dir: str | Path | None = None) -> tuple[dict, list
                 if not chk["ok"]:
                     problems.append(f"{name}: Lua syntax error: {chk.get('error')}")
     for i, w in enumerate(spec.get("wires", [])):
-        ends = w if isinstance(w, list) else [w.get("from"), w.get("to")]
-        if len(ends) != 2:
-            problems.append(f"wires[{i}]: expected [from, to]")
-            continue
+        if isinstance(w, list):
+            if len(w) not in (2, 3):
+                problems.append(f"wires[{i}]: expected [from, to] or [from, to, signal_name]")
+                continue
+            if len(w) == 3 and not (isinstance(w[2], str) and w[2].strip()):
+                problems.append(f"wires[{i}]: the third item is a signal name and must be a non-empty string")
+            ends = w[:2]
+        else:
+            ends = [w.get("from"), w.get("to")]
         for end, d in zip(ends, ("out", "in")):
             m = ENDPOINT_RE.match(end or "")
             if not m or m["dir"] != d:
@@ -124,7 +129,7 @@ def read(path: str, designer_version: str | None = None) -> dict:
 
 def summarise(design: dict, components: list[str] | None = None, include: set[str] | None = None) -> dict:
     """Trim a read-back for display: optional component filter and sections."""
-    include = include or {"properties", "values", "pins", "wires", "ucis"}
+    include = include or {"properties", "values", "pins", "wires", "signals", "ucis"}
     d = {k: design[k] for k in ("path", "bytes", "designer", "saved_by", "core", "usb_slots", "inventory", "pages") if k in design}
     comps = design["components"]
     if components:
@@ -135,6 +140,12 @@ def summarise(design: dict, components: list[str] | None = None, include: set[st
         d["wires"] = design["wires"] if not components else [w for w in design["wires"]
                                                              if any(w[0].startswith(n + ".") or w[1].startswith(n + ".") for n in components)]
     d["wire_count"] = len(design["wires"])
+    if "signals" in include and design.get("signals"):
+        d["signals"] = design["signals"] if not components else [w for w in design["signals"]
+                                                                 if any(w[0].startswith(n + ".") or w[1].startswith(n + ".") for n in components)]
+    d["signal_count"] = len(design.get("signals", []))
+    if "graphics" in include:
+        d["graphics"] = design.get("graphics", [])
     if "ucis" in include:
         d["ucis"] = design["ucis"]
     return d
@@ -146,6 +157,8 @@ def _graph(design: dict):
     by_name = {c["name"]: c for c in design["components"]}
     edges: dict[str, list[str]] = {}
     for a, b in design["wires"]:
+        edges.setdefault(a, []).append(b)
+    for a, b, _ in design.get("signals", []):   # Signal Names connect like wires
         edges.setdefault(a, []).append(b)
     for c in design["components"]:
         ins = [p for p in c["pins"] if p["dir"] == "in"]
@@ -198,7 +211,7 @@ def check(design: dict, paths: list[dict] | None = None, allow_unconnected: list
     dupes = sorted({n for n in names if names.count(n) > 1})
     results.append({"check": "component names unique", "pass": not dupes, "detail": dupes or f"{len(names)} names"})
 
-    connected = {p for w in design["wires"] for p in w}
+    connected = {p for w in design["wires"] for p in w} | {p for w in design.get("signals", []) for p in w[:2]}
     allowed = set()
     for a in allow_unconnected or []:
         allowed.update(_pins(by_name, a))

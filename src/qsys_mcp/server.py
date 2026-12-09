@@ -177,7 +177,8 @@ def read_design(path: str, components: list[str] | None = None, sections: list[s
     """Read a saved .qsys back: core, USB, inventory, pages, every component (class, name, Script Access,
     properties, stored values with positions, pins), wires and UCIs. Uses the Designer version that
     saved the file. Filter with components=[names] and sections (any of properties, values, pins,
-    wires, ucis) for big designs. Works on any design, not only ones built here."""
+    wires, signals, graphics, ucis) for big designs. "signals" lists Signal Name connections as
+    [from, to, name]; components carry w/h. Works on any design, not only ones built here."""
     d = designs.read(path)
     return designs.summarise(d, components, set(sections) if sections else None)
 
@@ -259,6 +260,21 @@ def dialog_button(button: str) -> str:
 def screenshot() -> Image:
     """Picture of the Designer window (brought to the front). The image is sent to the model."""
     return Image(data=designer.screenshot(), format="png")
+
+
+@tool(READ_ONLY, image=True)
+def render_design(path: str, page: str | None = None, scale: float = 1.0, save_to: str | None = None) -> Image:
+    """Picture of one schematic page drawn from the saved file, without opening Designer: blocks at
+    their positions and sizes, wires, Signal Names as tags at their pins, group boxes and text.
+    Pin positions are approximate. page defaults to the first page; save_to also writes the PNG
+    to that path. Use it to judge and tidy a layout after build_design."""
+    from qsys_mcp import render
+    d = designs.read(path)
+    png = render.render_page(d, page or d["pages"][0], scale)
+    if save_to:
+        with open(save_to, "wb") as f:
+            f.write(png)
+    return Image(data=png, format="png")
 
 
 # ---- Lua -----------------------------------------------------------------------------------

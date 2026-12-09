@@ -153,7 +153,12 @@ static class QsysHelper
         {
             int i = 0;
             foreach (var p in Q.Pins(comp, dir))
-                arr.Add(new JObject { { "dir", dir == "Input" ? "in" : "out" }, { "index", ++i }, { "name", Q.PinName(p) } });
+            {
+                var o = new JObject { { "dir", dir == "Input" ? "in" : "out" }, { "index", ++i }, { "name", Q.PinName(p) } };
+                var sig = Convert.ToString(Q.TryGet(p, "Label"));
+                if (!string.IsNullOrEmpty(sig)) o["signal"] = sig;
+                arr.Add(o);
+            }
         }
         return arr;
     }
@@ -396,16 +401,29 @@ static class QsysHelper
         }
 
         // wires
-        int wireCount = 0;
+        int wireCount = 0, signalCount = 0;
         foreach (var w in (spec["wires"] as JArray ?? new JArray()))
         {
-            string from, to;
-            if (w.Type == JTokenType.Array) { from = (string)w[0]; to = (string)w[1]; }
-            else { from = (string)w["from"]; to = (string)w["to"]; }
+            string from, to, signal = null;
+            if (w.Type == JTokenType.Array) { from = (string)w[0]; to = (string)w[1]; if (w.Count() > 2) signal = (string)w[2]; }
+            else { from = (string)w["from"]; to = (string)w["to"]; signal = (string)w["signal"]; }
             var a = ResolvePin(comps, from, "Output");
             var b = ResolvePin(comps, to, "Input");
             if (Q.F(a, "Domain").ToString() != Q.F(b, "Domain").ToString())
                 throw new Exception("wire " + from + " -> " + to + ": pin types differ (" + Q.F(a, "Domain") + " vs " + Q.F(b, "Domain") + ")");
+            if (!string.IsNullOrEmpty(signal))
+            {
+                // a Signal Name: both pins carry the same label and Designer connects them, across pages too
+                foreach (var pin in new[] { a, b })
+                {
+                    var cur = Convert.ToString(Q.Get(pin, "Label"));
+                    if (!string.IsNullOrEmpty(cur) && !cur.Equals(signal, StringComparison.OrdinalIgnoreCase))
+                        throw new Exception("pin " + (pin == a ? from : to) + " already carries signal '" + cur + "', not '" + signal + "'");
+                    Q.Set(pin, "Label", signal);
+                }
+                signalCount++;
+                continue;
+            }
             var pa = compPage[Q.F(a, "Provider")]; var pb = compPage[Q.F(b, "Provider")];
             if (pa != pb) throw new Exception("wire " + from + " -> " + to + " crosses pages (" + pa + " / " + pb + "); Q-SYS wires must stay on one page");
             var wire = Activator.CreateInstance(Q.T("QSC.QSys.Design.Wire"), true);
@@ -424,7 +442,7 @@ static class QsysHelper
         Save(doc, path);
         return new JObject {
             { "path", path }, { "bytes", new FileInfo(path).Length }, { "designer_version", DesignerVersion() },
-            { "core", Convert.ToString(Q.Get(core, "CoreModelPretty")) }, { "components", comps.Count }, { "wires", wireCount },
+            { "core", Convert.ToString(Q.Get(core, "CoreModelPretty")) }, { "components", comps.Count }, { "wires", wireCount }, { "signals", signalCount },
             { "uci_elements", uciElements }, { "values", valuesOut }, { "warnings", warnings } };
     }
 
@@ -688,6 +706,8 @@ static class QsysHelper
                 { "page", pageOf[c] }, { "script_access", Q.Get(c, "ScriptAccess").ToString() } };
             var pos = (System.Windows.Point)Q.Get(c, "Position");
             o["x"] = pos.X; o["y"] = pos.Y;
+            var csize = Q.TryGet(c, "Size");
+            if (csize is System.Windows.Size) { o["w"] = ((System.Windows.Size)csize).Width; o["h"] = ((System.Windows.Size)csize).Height; }
             o["properties"] = Props(c);
             var vals = new JObject();
             var cached = (IDictionary)Q.Get(c, "CachedControlValues");
@@ -715,6 +735,29 @@ static class QsysHelper
         }
         res["components"] = compsOut;
         res["wires"] = new JArray(wires.Select(w => new JArray(Ref(Q.Get(w, "PinA")), Ref(Q.Get(w, "PinB")))));
+        // Signal Names: every output pin connects to every input pin with the same label (not case-sensitive)
+        var signals = new JArray();
+        var labelled = pinRef.Keys.Select(p => new { p, sig = Convert.ToString(Q.TryGet(p, "Label")) })
+            .Where(x => !string.IsNullOrEmpty(x.sig)).GroupBy(x => x.sig.ToLowerInvariant());
+        foreach (var g in labelled)
+            foreach (var o in g.Where(x => pinRef[x.p].Contains(".out.")))
+                foreach (var i in g.Where(x => pinRef[x.p].Contains(".in.")))
+                    signals.Add(new JArray(pinRef[o.p], pinRef[i.p], o.sig));
+        res["signals"] = signals;
+        // schematic graphics (text blocks, group boxes) for rendering
+        var graphics = new JArray();
+        foreach (var page in Q.L(Q.Get(doc, "Pages")))
+            foreach (var k in Q.L(Q.Get(page, "AllChildren")).Where(k => k.GetType().Namespace == "QSC.QSys.Design.Graphics"))
+            {
+                var gpos = (System.Windows.Point)Q.Get(k, "Position");
+                var go = new JObject { { "type", k.GetType().Name }, { "page", Convert.ToString(Q.Get(page, "Title")) }, { "x", gpos.X }, { "y", gpos.Y } };
+                var gsize = Q.TryGet(k, "Size");
+                if (gsize is System.Windows.Size) { go["w"] = ((System.Windows.Size)gsize).Width; go["h"] = ((System.Windows.Size)gsize).Height; }
+                var text = Convert.ToString(Q.TryGet(k, "Text") ?? Q.TryGet(k, "Label"));
+                if (!string.IsNullOrEmpty(text)) go["text"] = text;
+                graphics.Add(go);
+            }
+        res["graphics"] = graphics;
         var byId = comps.ToDictionary(c => Convert.ToString(Q.Get(c, "Id")), c => c);
         var ucis = new JArray();
         foreach (var panel in Q.L(Q.Get(doc, "WebPanels")))

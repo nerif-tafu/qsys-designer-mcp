@@ -70,9 +70,10 @@ In Lua, a control with count 1 is `Controls.Name`. Other blocks are reached with
 
 Write each wire as `["FROM.out.N", "TO.in.M"]`. A pin can be given by its 1-based number or by its name, for example `"AEC_01.in.Reference"` or `"CONF_AUTOMIXER.out.Mix Output"`. `probe_components` lists each pin's number and name.
 
+- `["FROM.out.N", "TO.in.M", "NAME"]` connects the two pins by a **Signal Name** instead of a wire: both pins are labelled `NAME` and Designer connects them. Signal Names may cross pages and keep a schematic readable; use them for any run that would cross other wires or go to another page. Names aren't case-sensitive. An output with several destinations uses the same name each time.
 - One output can feed many inputs.
 - Each input takes one wire.
-- Both ends must be on the same page.
+- A plain wire's ends must be on the same page; a Signal Name's needn't.
 
 ## ucis
 
