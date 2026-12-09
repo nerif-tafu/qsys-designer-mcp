@@ -70,9 +70,21 @@ In Lua, a control with count 1 is `Controls.Name`. Other blocks are reached with
 
 Write each wire as `["FROM.out.N", "TO.in.M"]`. A pin can be given by its 1-based number or by its name, for example `"AEC_01.in.Reference"` or `"CONF_AUTOMIXER.out.Mix Output"`. `probe_components` lists each pin's number and name.
 
+- `["FROM.out.N", "TO.in.M", "NAME"]` connects the two pins by a **Signal Name** instead of a wire: both pins are labelled `NAME` and Designer connects them. Signal Names may cross pages and keep a schematic readable; use them for any run that would cross other wires or go to another page. Names aren't case-sensitive. An output with several destinations uses the same name each time.
 - One output can feed many inputs.
 - Each input takes one wire.
-- Both ends must be on the same page.
+- A plain wire's ends must be on the same page; a Signal Name's needn't.
+
+## graphics
+
+Section headings and group boxes on schematic pages, to make a page readable:
+
+```json
+{"page": "Mics", "type": "text", "text": "ROOM A", "x": 0, "y": 40, "w": 300, "h": 24, "font_size": 16, "align": "Left"}
+{"page": "Mics", "type": "group_box", "text": "Room A", "x": -20, "y": 30, "w": 900, "h": 160}
+```
+
+`type` is `text` (default) or `group_box`. A group box takes `color` (its title text), `fill` and `stroke_color` as `#AARRGGBB`; give it a fill and a title colour that reads on it, since Designer's defaults are a dark title on no fill (e.g. `"fill": "#FFB5B9C5", "color": "#FF333333", "stroke_color": "#FF000000"`). Group boxes always sit behind the blocks. Draw boxes around blocks, not under controls. `render_design` shows the result.
 
 ## ucis
 
