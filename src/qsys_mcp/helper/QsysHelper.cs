@@ -64,6 +64,7 @@ static class QsysHelper
             case "read": return Read((string)req["path"]);
             case "set_values": return SetValues(req);
             case "copy": return Copy(req);
+            case "edit": return Edit(req);
             default: throw new Exception("unknown command " + req["command"]);
         }
     }
@@ -836,6 +837,67 @@ static class QsysHelper
         }
         Save(doc, outPath);
         return new JObject { { "path", outPath }, { "values", done } };
+    }
+
+    // edit: {path, out_path, overwrite?, remove:[component names], labels:[[endpoint, signal name or ""]]}
+    // Removes blocks (and every wire on their pins) and sets or clears pins' Signal Names, then saves to
+    // out_path. Everything else in the design is kept as saved.
+    static JObject Edit(JObject req)
+    {
+        var path = Path.GetFullPath((string)req["path"]);
+        var outPath = Path.GetFullPath((string)req["out_path"]);
+        if (outPath.Equals(path, StringComparison.OrdinalIgnoreCase)) throw new Exception("out_path must differ from path");
+        if (File.Exists(outPath) && (bool?)req["overwrite"] != true) throw new Exception(outPath + " exists");
+        var doc = Q.Load(path);
+        var comps = AllComponents(doc).ToDictionary(NameOf, c => c);
+        var removed = new JArray(); var how = new HashSet<string>();
+        foreach (var n in (req["remove"] as JArray ?? new JArray()).Select(t => (string)t))
+        {
+            object c;
+            if (!comps.TryGetValue(n, out c)) throw new Exception("no component " + n);
+            var pins = new HashSet<object>(Q.Pins(c, "Input").Concat(Q.Pins(c, "Output")));
+            int wiresGone = 0;
+            foreach (var page in Q.L(Q.Get(doc, "Pages")))
+                foreach (var k in Q.L(Q.Get(page, "AllChildren")).Where(k => k.GetType().Name == "Wire").ToList())
+                    if (pins.Contains(Q.Get(k, "PinA")) || pins.Contains(Q.Get(k, "PinB"))) { how.Add(Detach(doc, k)); wiresGone++; }
+            how.Add(Detach(doc, c));
+            comps.Remove(n);
+            removed.Add(new JObject { { "component", n }, { "wires_removed", wiresGone } });
+        }
+        var labelled = new JArray();
+        foreach (JArray l in (req["labels"] as JArray ?? new JArray()))
+        {
+            var ep = (string)l[0]; var sig = (string)l[1] ?? "";
+            var dir = ep.IndexOf(".in.", StringComparison.OrdinalIgnoreCase) >= 0 ? "Input" : "Output";
+            var pin = ResolvePin(comps, ep, dir);
+            var before = Convert.ToString(Q.TryGet(pin, "Label"));
+            Q.Set(pin, "Label", sig);
+            labelled.Add(new JObject { { "pin", ep }, { "was", before }, { "now", sig } });
+        }
+        Save(doc, outPath);
+        return new JObject { { "path", outPath }, { "removed", removed }, { "labels", labelled }, { "removed_with", new JArray(how) } };
+    }
+
+    // Takes a schematic object off its page: finds the layer that holds it (wires and blocks are added with
+    // AddChild on a page's layer) and removes it there. Returns how.
+    static string Detach(object doc, object o)
+    {
+        var seen = new List<string>();
+        foreach (var page in Q.L(Q.Get(doc, "Pages")))
+            foreach (var layer in Q.L(Q.Get(page, "Layers")))
+            {
+                var kids = Q.TryGet(layer, "Children") ?? Q.TryGet(layer, "AllChildren");
+                if (kids == null || !Q.L(kids).Contains(o)) continue;
+                foreach (var m in new[] { "RemoveChild", "Remove" })
+                {
+                    var mi = layer.GetType().GetMethods(Q.All).FirstOrDefault(x => x.Name == m && x.GetParameters().Length == 1);
+                    if (mi != null) { mi.Invoke(layer, new[] { o }); return layer.GetType().Name + "." + m; }
+                }
+                var rm = kids.GetType().GetMethods(Q.All).FirstOrDefault(x => x.Name == "Remove" && x.GetParameters().Length == 1);
+                if (rm != null) { rm.Invoke(kids, new[] { o }); return layer.GetType().Name + ".Children.Remove"; }
+                seen.AddRange(layer.GetType().GetMethods(Q.All).Select(x => x.Name).Where(x => x.Contains("Remove") || x.Contains("Child")).Distinct());
+            }
+        throw new Exception("cannot remove a " + o.GetType().Name + (seen.Count == 0 ? ": no layer holds it" : "; the layer's methods: " + string.Join(", ", seen)));
     }
 
     // copy: {path, out_path, script_access?} - a copy, optionally with every block's Script Access changed
