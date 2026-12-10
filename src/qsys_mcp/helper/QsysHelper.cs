@@ -839,9 +839,10 @@ static class QsysHelper
         return new JObject { { "path", outPath }, { "values", done } };
     }
 
-    // edit: {path, out_path, overwrite?, remove:[component names], labels:[[endpoint, signal name or ""]]}
-    // Removes blocks (and every wire on their pins) and sets or clears pins' Signal Names, then saves to
-    // out_path. Everything else in the design is kept as saved.
+    // edit: {path, out_path, overwrite?, remove:[component names], unwire:[[from, to]], labels:[[endpoint, signal name or ""]]}
+    // Removes blocks (and every wire on their pins), removes wires, and sets or clears pins' Signal Names, then saves
+    // to out_path. Everything else in the design is kept as saved. It cannot add: a block or wire added to a loaded
+    // design is not written by the save (tried with build's calls, on the block layer, inside an operation; 2026-12-10).
     static JObject Edit(JObject req)
     {
         var path = Path.GetFullPath((string)req["path"]);
@@ -864,6 +865,17 @@ static class QsysHelper
             comps.Remove(n);
             removed.Add(new JObject { { "component", n }, { "wires_removed", wiresGone } });
         }
+        // unwire: [[from, to]] removes the wire between two pins
+        var unwired = new JArray();
+        foreach (JArray w in (req["unwire"] as JArray ?? new JArray()))
+        {
+            var a = ResolvePin(comps, (string)w[0], "Output"); var b = ResolvePin(comps, (string)w[1], "Input");
+            var hit = Q.L(Q.Get(doc, "Pages")).SelectMany(pg => Q.L(Q.Get(pg, "AllChildren"))).Where(k => k.GetType().Name == "Wire" &&
+                ((Q.Get(k, "PinA") == a && Q.Get(k, "PinB") == b) || (Q.Get(k, "PinA") == b && Q.Get(k, "PinB") == a))).ToList();
+            if (hit.Count == 0) throw new Exception("no wire " + w[0] + " -> " + w[1]);
+            foreach (var k in hit) how.Add(Detach(doc, k));
+            unwired.Add(new JArray(w[0], w[1]));
+        }
         var labelled = new JArray();
         foreach (JArray l in (req["labels"] as JArray ?? new JArray()))
         {
@@ -875,7 +887,7 @@ static class QsysHelper
             labelled.Add(new JObject { { "pin", ep }, { "was", before }, { "now", sig } });
         }
         Save(doc, outPath);
-        return new JObject { { "path", outPath }, { "removed", removed }, { "labels", labelled }, { "removed_with", new JArray(how) } };
+        return new JObject { { "path", outPath }, { "removed", removed }, { "unwired", unwired }, { "labels", labelled }, { "removed_with", new JArray(how) } };
     }
 
     // Takes a schematic object off its page: finds the layer that holds it (wires and blocks are added with
