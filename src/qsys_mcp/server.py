@@ -175,7 +175,8 @@ def build_design(spec: dict, path: str, overwrite: bool = False, designer_versio
 @tool(WRITES_FILE)
 def edit_design(path: str, out_path: str, overwrite: bool = False, remove: list[str] | None = None,
                 unwire: list[list[str]] | None = None, labels: list[list[str]] | None = None,
-                set: list[dict] | None = None, add: list[dict] | None = None) -> dict:
+                set: list[dict] | None = None, add: list[dict] | None = None,
+                wire: list[list[str]] | None = None, graphics: list[dict] | None = None) -> dict:
     """Change a saved design and write the result to a NEW file (out_path must differ from path); everything
     not named is kept as saved, so a hand-edited design survives. Uses the Designer version that saved it.
     remove: component names (their wires go too). unwire: [[from_pin, to_pin]]. labels: [[pin, signal name
@@ -184,8 +185,13 @@ def edit_design(path: str, out_path: str, overwrite: bool = False, remove: list[
     give it in properties too to replace both copies). add: [{name, class | plugin_file, page, x, y,
     properties, script_access, label}] places new blocks; plugin_file is a plugin's .lua (Windows path):
     it's registered with Designer's catalog and placed with its source embedded, as dragging it in does.
+    wire: [["A.out.1", "B.in.1"]] adds wires (same page; new or existing blocks; an input takes one wire, so
+    unwire first to insert a block into a chain). graphics: [{page, match: "exact current text", text?, x?, y?,
+    w?, h?, color?, fill?, stroke_color?, font_size?, remove?}] changes or removes one schematic text block or
+    group box; without match it adds one ({type: text | group_box, page, text, x, y, w, h}).
+    Order applied: remove, unwire, labels, set, graphics, add, wire.
     Read the result back (read_design) and diff it before handing it on; open it in Designer to confirm."""
-    return designs.edit(path, out_path, overwrite, remove, unwire, labels, set, add)
+    return designs.edit(path, out_path, overwrite, remove, unwire, labels, set, add, wire, graphics)
 
 
 @tool(READ_ONLY)
@@ -197,6 +203,16 @@ def read_design(path: str, components: list[str] | None = None, sections: list[s
     [from, to, name]; components carry w/h. Works on any design, not only ones built here."""
     d = designs.read(path)
     return designs.summarise(d, components, set(sections) if sections else None)
+
+
+@tool(READ_ONLY)
+def diff_designs(path_a: str, path_b: str) -> dict:
+    """What changed between two saved designs (a = before, b = after), from a full read of each: blocks
+    added and removed (matched by name), and per block the class, page, position, label, Script Access,
+    properties, stored values and pins that differ; wires and Signal Names as sets; core, inventory, pages,
+    schematic graphics and UCIs. Use it after edit_design to prove only the intended changes landed.
+    Snapshots aren't read, so they aren't compared."""
+    return designs.diff(designs.read(path_a), designs.read(path_b))
 
 
 @tool(READ_ONLY)

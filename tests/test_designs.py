@@ -22,7 +22,7 @@ def test_validate_reports_problems():
     ], "wires": [["G1.out.1", "MISSING.in.1"], ["G1.in.1", "G1.out.1"]]}
     _, problems = designs.validate(spec)
     text = "\n".join(problems)
-    for expected in ("duplicate name G1", "'bad name'", "exactly one of 'class' or 'inventory'", "page 'Nope'",
+    for expected in ("duplicate name G1", "'bad name'", "exactly one of 'class', 'inventory' or 'plugin_file'", "page 'Nope'",
                      "script_access", "no component MISSING", "should look like NAME.out"):
         assert expected in text
 

@@ -368,23 +368,7 @@ static class QsysHelper
         {
             var gpage = (string)gs["page"] ?? pageNames[0];
             if (!pages.ContainsKey(gpage)) throw new Exception("graphic on unknown page '" + gpage + "'");
-            var layer = Q.L(Q.Get(pages[gpage], "Layers"))[0];
-            var kind = ((string)gs["type"] ?? "text").ToLowerInvariant();
-            if (kind == "text") UciText(layer, gs);
-            else if (kind == "group_box")
-            {
-                var gb = Activator.CreateInstance(Q.T("QSC.QSys.Design.Graphics.GroupBox"), true);
-                Q.Set(gb, "Label", (string)gs["text"] ?? "");
-                Place(gb, gs);
-                if (gs["color"] != null) Q.Set(gb, "TextColor", Q.C((string)gs["color"]));
-                if (gs["fill"] != null) Q.Set(gb, "Fill", Q.C((string)gs["fill"]));
-                if (gs["stroke_color"] != null) Q.Set(gb, "StrokeColor", Q.C((string)gs["stroke_color"]));
-                if (gs["font_size"] != null) Q.Set(gb, "FontSize", (double)gs["font_size"]);
-                Q.Call(layer, "AddChild", gb);
-                var z = gb.GetType().GetProperty("ZOrder", Q.All);   // and below anything added later
-                if (z != null && z.CanWrite) z.SetValue(gb, Convert.ChangeType(-1000 - graphicCount, z.PropertyType), null);
-            }
-            else throw new Exception("graphic type '" + kind + "' (use text or group_box)");
+            AddGraphic(Q.L(Q.Get(pages[gpage], "Layers"))[0], gs, graphicCount);
             graphicCount++;
         }
 
@@ -408,7 +392,9 @@ static class QsysHelper
             }
             else
             {
-                c = Q.NewComponent((string)cs["class"]);
+                var cls = (string)cs["class"];
+                if (cs["plugin_file"] != null) cls = (string)RegisterPlugin(File.ReadAllText((string)cs["plugin_file"]))["class"];
+                c = Q.NewComponent(cls);
                 var props = cs["properties"] as JObject;
                 if (props != null) foreach (var kv in props) Q.SetProp(c, kv.Key, Scalar(kv.Value));
                 var tc = cs["text_controller"] as JObject;
@@ -795,6 +781,17 @@ static class QsysHelper
                 if (gsize is System.Windows.Size) { go["w"] = ((System.Windows.Size)gsize).Width; go["h"] = ((System.Windows.Size)gsize).Height; }
                 var text = Convert.ToString(Q.TryGet(k, "Label") ?? Q.TryGet(k, "Text"));
                 if (!string.IsNullOrEmpty(text)) go["text"] = text;
+                // colours as #AARRGGBB (the form the spec takes) and the font size, where the element has them
+                foreach (var cp in new[] { new[] { "TextColor", "color" }, new[] { "Fill", "fill" }, new[] { "StrokeColor", "stroke_color" } })
+                {
+                    var cv = Q.TryGet(k, cp[0]);
+                    if (cv == null) continue;
+                    var col = cv.GetType().GetProperty("Color");   // a SolidColorBrush holds its colour
+                    var cs2 = Convert.ToString(col != null ? col.GetValue(cv, null) : cv);
+                    if (!string.IsNullOrEmpty(cs2) && cs2.StartsWith("#")) go[cp[1]] = cs2;
+                }
+                var fs = Q.TryGet(k, "FontSize");
+                if (fs is double) go["font_size"] = (double)fs;
                 graphics.Add(go);
             }
         res["graphics"] = graphics;
@@ -851,9 +848,10 @@ static class QsysHelper
     }
 
     // edit: {path, out_path, overwrite?, remove:[component names], unwire:[[from, to]], labels:[[endpoint, signal name or ""]],
-    //        set:[{component, properties, code}], add:[{name, class | plugin_file, page, x, y, properties, script_access, label}]}
+    //        set:[{component, properties, code}], add:[{name, class | plugin_file, page, x, y, properties, script_access, label}],
+    //        graphics:[{page, match?, text?, ...}], wire:[[from, to]]}
     // Removes blocks (and every wire on their pins), removes wires, sets or clears pins' Signal Names, changes existing
-    // blocks and places new ones (plugins from their .lua), then saves to out_path. Everything else is kept as saved.
+    // blocks and schematic text, places new blocks (plugins from their .lua) and wires pins on one page, then saves. Everything else is kept as saved.
     // A block added to a loaded design is written by the save only once attached, so every element is attached first.
     static JObject Edit(JObject req)
     {
@@ -915,6 +913,46 @@ static class QsysHelper
             if (s["code"] != null) Step("code", () => StoreString(c, "code", (string)s["code"]));
             set.Add(new JObject { { "component", (string)s["component"] }, { "properties", changedProps }, { "code", s["code"] != null } });
         }
+        // graphics: [{page, match, text?, x?, y?, w?, h?, color?, fill?, stroke_color?, font_size?, remove?}] changes or removes
+        // the one text block or group box on that page whose text is exactly match; without match, adds one ({type: text |
+        // group_box, page, text, x, y, w, h, ...}, as build's graphics)
+        var graphicsDone = new JArray();
+        foreach (JObject g in (req["graphics"] as JArray ?? new JArray()))
+        {
+            var pageName = (string)g["page"];
+            var page = Q.L(Q.Get(doc, "Pages")).FirstOrDefault(p => Convert.ToString(Q.Get(p, "Title")) == pageName);
+            if (page == null) throw new Exception("graphics: no page " + pageName);
+            if (g["match"] == null)
+            {
+                AddGraphic(Q.L(Q.Get(page, "Layers"))[0], g, graphicsDone.Count);
+                graphicsDone.Add(new JObject { { "page", pageName }, { "added", (string)g["text"] ?? "" } });
+                continue;
+            }
+            var match = (string)g["match"];
+            var hits = Q.L(Q.Get(page, "AllChildren")).Where(k => k.GetType().Namespace == "QSC.QSys.Design.Graphics"
+                && Convert.ToString(Q.TryGet(k, "Label") ?? Q.TryGet(k, "Text")) == match).ToList();
+            if (hits.Count != 1) throw new Exception("graphics: " + hits.Count + " graphics on " + pageName + " have the text '" + match + "' (need exactly one)");
+            var el = hits[0];
+            if ((bool?)g["remove"] == true)
+            {
+                Detach(doc, el);
+                graphicsDone.Add(new JObject { { "page", pageName }, { "removed", match } });
+                continue;
+            }
+            if (g["text"] != null) Q.Set(el, "Label", (string)g["text"]);
+            if (g["x"] != null || g["y"] != null)
+            {
+                var pos = (System.Windows.Point)Q.Get(el, "Position");
+                Q.Set(el, "Position", new System.Windows.Point((double?)g["x"] ?? pos.X, (double?)g["y"] ?? pos.Y));
+            }
+            if (g["w"] != null || g["h"] != null)
+            {
+                var size = (System.Windows.Size)Q.Get(el, "Size");
+                Q.Set(el, "Size", new System.Windows.Size((double?)g["w"] ?? size.Width, (double?)g["h"] ?? size.Height));
+            }
+            StyleGraphic(el, g);
+            graphicsDone.Add(new JObject { { "page", pageName }, { "changed", match } });
+        }
         // add: [{name, class | plugin_file, page, x, y, properties, script_access, label}] places new blocks; plugin_file
         // registers a plugin's .lua with Designer's catalog first and places it with its source embedded, as Designer does.
         // New blocks are written by the save only once attached (AttachAll below).
@@ -946,9 +984,30 @@ static class QsysHelper
             if (pluginInfo != null) row["plugin"] = pluginInfo;
             added.Add(row);
         }
+        // wire: [[from, to]] adds a wire from an output pin to an input pin on the same page (new or existing blocks)
+        var wired = new JArray();
+        var allWires = Q.L(Q.Get(doc, "Pages")).SelectMany(pg => Q.L(Q.Get(pg, "AllChildren"))).Where(k => k.GetType().Name == "Wire").ToList();
+        foreach (JArray w in (req["wire"] as JArray ?? new JArray()))
+        {
+            string from = (string)w[0], to = (string)w[1];
+            var a = ResolvePin(comps, from, "Output");
+            var b = ResolvePin(comps, to, "Input");
+            if (Q.F(a, "Domain").ToString() != Q.F(b, "Domain").ToString())
+                throw new Exception("wire " + from + " -> " + to + ": pin types differ (" + Q.F(a, "Domain") + " vs " + Q.F(b, "Domain") + ")");
+            if (allWires.Any(k => Q.Get(k, "PinA") == b || Q.Get(k, "PinB") == b))
+                throw new Exception("wire " + from + " -> " + to + ": " + to + " already has a wire (unwire it first)");
+            object pa = PageOf(doc, Q.F(a, "Provider")), pb = PageOf(doc, Q.F(b, "Provider"));
+            if (pa != pb) throw new Exception("wire " + from + " -> " + to + " crosses pages; use a Signal Name (labels) instead");
+            var wire = Activator.CreateInstance(Q.T("QSC.QSys.Design.Wire"), true);
+            Q.Set(wire, "PinA", a);
+            Q.Set(wire, "PinB", b);
+            Q.Call(Q.L(Q.Get(pa, "Layers"))[0], "AddChild", wire);
+            allWires.Add(wire);
+            wired.Add(new JArray(from, to));
+        }
         Step("attach", () => AttachAll(doc));
         Step("save", () => Save(doc, outPath));
-        return new JObject { { "path", outPath }, { "removed", removed }, { "unwired", unwired }, { "labels", labelled }, { "set", set }, { "added", added }, { "removed_with", new JArray(how) } };
+        return new JObject { { "path", outPath }, { "removed", removed }, { "unwired", unwired }, { "labels", labelled }, { "set", set }, { "graphics", graphicsDone }, { "added", added }, { "wired", wired }, { "removed_with", new JArray(how) } };
     }
 
     static void Step(string what, Action a)
@@ -977,6 +1036,39 @@ static class QsysHelper
         var prefix = prefixField != null ? Convert.ToString(prefixField.GetValue(null)) : "%PLUGIN%_";
         var cls = added != null && added.StartsWith(prefix) ? added : prefix + id;
         return new JObject { { "id", id }, { "fingerprint", fp }, { "class", cls } };
+    }
+
+    // A schematic text block or group box on a page's layer (build's graphics, edit's graphics.add). A group box
+    // goes behind the blocks: n orders several of them.
+    static object AddGraphic(object layer, JObject gs, int n)
+    {
+        var kind = ((string)gs["type"] ?? "text").ToLowerInvariant();
+        if (kind == "text") return UciText(layer, gs);
+        if (kind != "group_box") throw new Exception("graphic type '" + kind + "' (use text or group_box)");
+        var gb = Activator.CreateInstance(Q.T("QSC.QSys.Design.Graphics.GroupBox"), true);
+        Q.Set(gb, "Label", (string)gs["text"] ?? "");
+        Place(gb, gs);
+        StyleGraphic(gb, gs);
+        Q.Call(layer, "AddChild", gb);
+        var z = gb.GetType().GetProperty("ZOrder", Q.All);   // and below anything added later
+        if (z != null && z.CanWrite) z.SetValue(gb, Convert.ChangeType(-1000 - n, z.PropertyType), null);
+        return gb;
+    }
+
+    static void StyleGraphic(object g, JObject gs)
+    {
+        if (gs["color"] != null) Q.Set(g, "TextColor", Q.C((string)gs["color"]));
+        if (gs["fill"] != null) Q.Set(g, "Fill", Q.C((string)gs["fill"]));
+        if (gs["stroke_color"] != null) Q.Set(g, "StrokeColor", Q.C((string)gs["stroke_color"]));
+        if (gs["font_size"] != null) Q.Set(g, "FontSize", (double)gs["font_size"]);
+    }
+
+    // The schematic page a block sits on.
+    static object PageOf(object doc, object comp)
+    {
+        foreach (var page in Q.L(Q.Get(doc, "Pages")))
+            if (Q.L(Q.Get(page, "AllChildren")).Contains(comp)) return page;
+        throw new Exception("block " + NameOf(comp) + " is on no schematic page");
     }
 
     // Every type in the loaded assemblies (a mixed-mode one may load only partly).

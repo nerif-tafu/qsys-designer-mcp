@@ -42,8 +42,15 @@ def validate(spec: dict, base_dir: str | Path | None = None) -> tuple[dict, list
         elif name in names:
             problems.append(f"{where}: duplicate name {name}")
         names.add(name)
-        if bool(c.get("class")) == bool(c.get("inventory")):
-            problems.append(f"{name}: give exactly one of 'class' or 'inventory'")
+        if sum(1 for k in ("class", "inventory", "plugin_file") if c.get(k)) != 1:
+            problems.append(f"{name}: give exactly one of 'class', 'inventory' or 'plugin_file'")
+        if c.get("plugin_file"):
+            p = Path(c["plugin_file"])
+            if not p.is_absolute() and base_dir:
+                p = Path(base_dir) / p
+            if not p.is_file():
+                problems.append(f"{name}: plugin_file {p} not found")
+            c["plugin_file"] = str(p.resolve())
         if c.get("page", pages[0]) not in pages:
             problems.append(f"{name}: page {c.get('page')!r} is not in spec.pages")
         if c.get("script_access", "None") not in ACCESS:
@@ -119,7 +126,8 @@ def build(spec: dict, path: str, overwrite: bool = False, designer_version: str 
 
 def edit(path: str, out_path: str, overwrite: bool = False, remove: list[str] | None = None,
          unwire: list[list[str]] | None = None, labels: list[list[str]] | None = None,
-         set: list[dict] | None = None, add: list[dict] | None = None) -> dict:
+         set: list[dict] | None = None, add: list[dict] | None = None, wire: list[list[str]] | None = None,
+         graphics: list[dict] | None = None) -> dict:
     path = os.path.abspath(path)
     out_path = os.path.abspath(out_path)
     if not os.path.isfile(path):
@@ -141,7 +149,7 @@ def edit(path: str, out_path: str, overwrite: bool = False, remove: list[str] | 
     inst = headless.pick(None, for_file=path)
     return headless.run({"command": "edit", "path": path, "out_path": out_path, "overwrite": overwrite,
                          "remove": remove or [], "unwire": unwire or [], "labels": labels or [],
-                         "set": set or [], "add": add}, inst)
+                         "set": set or [], "graphics": graphics or [], "add": add, "wire": wire or []}, inst)
 
 
 def read(path: str, designer_version: str | None = None) -> dict:
@@ -176,6 +184,62 @@ def summarise(design: dict, components: list[str] | None = None, include: set[st
     if "ucis" in include:
         d["ucis"] = design["ucis"]
     return d
+
+
+# ---- comparing two designs -----------------------------------------------------------------
+
+def _short(v, n: int = 120):
+    s = v if isinstance(v, str) else repr(v)
+    return s if len(s) <= n else s[:n] + f"... ({len(s)} chars)"
+
+
+def diff(a: dict, b: dict) -> dict:
+    """What changed from read-back a to read-back b: blocks matched by name (added, removed, and per block
+    the class, page, position, label, Script Access, properties, stored values and pins that differ),
+    wires and Signal Names compared as sets, plus core, inventory, pages, graphics and UCIs."""
+    out: dict = {}
+    for key in ("core", "usb_slots", "inventory", "pages"):
+        if a.get(key) != b.get(key):
+            out[key] = {"from": a.get(key), "to": b.get(key)}
+    ca = {c["name"]: c for c in a["components"]}
+    cb = {c["name"]: c for c in b["components"]}
+    added = sorted(set(cb) - set(ca))
+    removed = sorted(set(ca) - set(cb))
+    if added:
+        out["components_added"] = [{"name": n, "class": cb[n]["class"], "page": cb[n].get("page")} for n in added]
+    if removed:
+        out["components_removed"] = [{"name": n, "class": ca[n]["class"], "page": ca[n].get("page")} for n in removed]
+    changed = {}
+    for n in sorted(set(ca) & set(cb)):
+        x, y, d = ca[n], cb[n], {}
+        for k in ("class", "page", "x", "y", "w", "h", "label", "user_label", "script_access"):
+            if x.get(k) != y.get(k):
+                d[k] = {"from": x.get(k), "to": y.get(k)}
+        for section in ("properties", "values"):
+            sx, sy = x.get(section) or {}, y.get(section) or {}
+            diffs = {k: {"from": _short(sx.get(k)), "to": _short(sy.get(k))}
+                     for k in sorted(set(sx) | set(sy)) if sx.get(k) != sy.get(k)}
+            if diffs:
+                d[section] = diffs
+        px = [(p["dir"], p["index"], p["name"], p.get("signal")) for p in x.get("pins", [])]
+        py = [(p["dir"], p["index"], p["name"], p.get("signal")) for p in y.get("pins", [])]
+        if px != py:
+            d["pins"] = {"removed": sorted(set(px) - set(py), key=str), "added": sorted(set(py) - set(px), key=str)}
+        if d:
+            changed[n] = d
+    if changed:
+        out["components_changed"] = changed
+    for key in ("wires", "signals"):
+        sa = {tuple(w) for w in a.get(key, [])}
+        sb = {tuple(w) for w in b.get(key, [])}
+        if sa != sb:
+            out[key] = {"removed": sorted(sa - sb), "added": sorted(sb - sa)}
+    for key in ("graphics", "ucis"):
+        if a.get(key) != b.get(key):
+            ga, gb = a.get(key) or [], b.get(key) or []
+            out[key] = {"from_count": len(ga), "to_count": len(gb),
+                        "removed": [g for g in ga if g not in gb][:20], "added": [g for g in gb if g not in ga][:20]}
+    return {"identical": not out, "changes": out}
 
 
 # ---- signal checks ------------------------------------------------------------------------

@@ -22,12 +22,13 @@
 
 ## components
 
-Each component needs exactly one of `class` or `inventory`.
+Each component needs exactly one of `class`, `inventory` or `plugin_file`.
 
 | key | meaning |
 |---|---|
 | `name` | Required and unique. Becomes the code name (what Lua, QRC and the checks use) and the block's label. Use letters, digits, `_` and `-`, starting with a letter. |
 | `class` | Component class, e.g. `gain`, `mixer`, `acoustic_echo_canceler_simd`. Use `probe_components` to see a class's properties, pins and controls before using it. |
+| `plugin_file` | A Q-SYS plugin's `.lua` (relative to `spec_dir`, or absolute). It's registered with Designer's catalog and placed with its source embedded, as dragging an imported plugin in does; set its properties by their plugin names (`{"Port": "1740"}`). Designer adds the fingerprint to the class when it opens the design. |
 | `inventory` | A placeable from the Core or an inventory item: `"Flex In"`, `"USB Sound Card 1 Out"`, `"HID Conferencing"`, or `{"item": "Stage-Dante", "placeable": "..."}`. |
 | `page` | Schematic page (from `pages`). Defaults to the first. Wires can't cross pages. |
 | `x`, `y` | Position on the page. Lay out left to right in signal order, roughly 200 px apart. |
@@ -110,6 +111,11 @@ Section headings and group boxes on schematic pages, to make a page readable:
 Two tools check a built design:
 
 - `read_design` reads a saved file back.
-- `check_design` runs static checks on it: unique names, unconnected pins, stored positions, and signal paths. Signal paths are written as `{"from": "FLEX_IN.out.3", "to": "USB_TX_CONF", "expect": false}`, with optional `via: [...]`. An AEC's Reference input counts as subtracted, not passed through.
+- `check_design` runs static checks on it: unique names, unconnected pins, stored positions, and signal paths.
+- `diff_designs` compares two saved files: blocks added, removed or changed (properties, values, pins, position), wires and Signal Names as sets.
+
+## Changing a saved design
+
+`edit_design` changes a saved design and writes a new file, keeping everything it isn't told to change, so a design edited by hand in Designer survives. It applies, in order: `remove` (blocks and their wires), `unwire`, `labels` (Signal Names), `set` (existing blocks' properties; a Text Controller's controls are its `config` property, its script `code`), `graphics` (a schematic text block or group box found by page and exact current text, changed or removed; or a new one), `add` (new blocks by `class`, or a plugin by `plugin_file`) and `wire`. An input takes one wire, so inserting a block into a chain is unwire, add, wire twice. Check the result with `diff_designs` against the original, then open it in Designer. Signal paths are written as `{"from": "FLEX_IN.out.3", "to": "USB_TX_CONF", "expect": false}`, with optional `via: [...]`. An AEC's Reference input counts as subtracted, not passed through.
 
 For control logic, use `emulate_design` and then the `qrc_*` tools. Emulation has no audio: it can test control state, but not whether sound actually gets through.
