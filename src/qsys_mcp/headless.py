@@ -136,7 +136,8 @@ def _net8_helper(inst: Install) -> Path:
     designer_cfg = json.loads((inst.folder / "Q-Sys Designer.runtimeconfig.json").read_text(encoding="utf-8-sig"))
     opts = designer_cfg.get("runtimeOptions", {})
     frameworks = opts.get("frameworks") or [opts["framework"]]
-    digest = hashlib.sha256((inst.version + (pkg / "qhelper.dll").read_bytes().hex()[:4096] + json.dumps(frameworks)).encode()).hexdigest()[:12]
+    # the whole helper goes into the key: a rebuilt helper can keep the same first bytes (the PE header)
+    digest = hashlib.sha256(inst.version.encode() + (pkg / "qhelper.dll").read_bytes() + json.dumps(frameworks).encode()).hexdigest()[:12]
     out_dir = cache_dir() / "helper" / f"{inst.version}-net-{digest}"
     exe = out_dir / "qhelper.exe"
     if exe.is_file():
