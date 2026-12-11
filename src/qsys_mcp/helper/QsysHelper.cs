@@ -958,32 +958,38 @@ static class QsysHelper
     }
 
     // Registers a plugin's Lua source with Designer's catalog, as its plugin manager does for a file in the plugins
-    // folder (Plugin.Add, then Catalog.Init), and returns the class name a placed block takes:
-    // "%PLUGIN%_<Id>_%FP%_<fingerprint>".
+    // folder (Plugin.Add, then Catalog.Init), and returns the class a placed block takes: "%PLUGIN%_<Id>", which
+    // Designer extends with the source's fingerprint when it opens the design. (C# 5: 9.x compiles this file.)
     static JObject RegisterPlugin(string script)
     {
-        var asms = AppDomain.CurrentDomain.GetAssemblies();
-        Func<string, Type> find = n => asms.SelectMany(a => { try { return a.GetTypes(); } catch (System.Reflection.ReflectionTypeLoadException e) { return e.Types.Where(t => t != null).ToArray(); } catch { return new Type[0]; } })
-            .FirstOrDefault(t => t.FullName == n);
-        var pluginT = Q.T("QSC.QSys.Util.FileHandler.Managers.PluginManager").Assembly.GetTypes()
-            .Concat(asms.Where(a => a.GetName().Name == "QSysComponents").SelectMany(a => { try { return a.GetTypes(); } catch (System.Reflection.ReflectionTypeLoadException e) { return e.Types.Where(t => t != null).ToArray(); } }))
-            .Where(t => t.Name == "Plugin" && t.GetMethod("GetInfoFingerprint", Q.All) != null).ToList();
-        if (pluginT.Count == 0) throw new Exception("no Plugin type with GetInfoFingerprint among: " + string.Join(", ", asms.Select(a => a.GetName().Name)));
-        var pt = pluginT[0];
-        var fpM = pt.GetMethods(Q.All).First(m => m.Name == "GetInfoFingerprint" && m.GetParameters().Length == 1);
-        var info = fpM.Invoke(null, new object[] { script });
-        var id = Convert.ToString(Q.Get(info, "Id")); var fp = Convert.ToString(Q.Get(info, "Fingerprint"));
+        var types = LoadedTypes();
+        var pt = types.FirstOrDefault(t => t.Name == "Plugin" && t.GetMethod("GetInfoFingerprint", Q.All) != null);
+        if (pt == null) throw new Exception("Designer's Plugin type (with GetInfoFingerprint) is not loaded");
+        var info = pt.GetMethods(Q.All).First(m => m.Name == "GetInfoFingerprint" && m.GetParameters().Length == 1).Invoke(null, new object[] { script });
+        var id = Convert.ToString(Q.Get(info, "Id"));
+        var fp = Convert.ToString(Q.Get(info, "Fingerprint"));
         var addM = pt.GetMethods(Q.All).First(m => m.Name == "Add" && m.GetParameters().Length == 1 && m.GetParameters()[0].ParameterType == typeof(string));
-        var added = addM.Invoke(null, new object[] { script });
-        var catalog = AppDomain.CurrentDomain.GetAssemblies()
-            .SelectMany(a => { try { return a.GetTypes(); } catch (System.Reflection.ReflectionTypeLoadException e) { return e.Types.Where(t => t != null).ToArray(); } catch { return new Type[0]; } })
-            .Where(t => t.Name == "Catalog" && t.GetMethod("Init", Q.All, null, Type.EmptyTypes, null) != null).ToList();
-        if (catalog.Count == 0) throw new Exception("no Catalog.Init() in any loaded assembly");
-        catalog[0].GetMethod("Init", Q.All, null, Type.EmptyTypes, null).Invoke(null, null);
-        var prefix = Convert.ToString(pt.GetField("PLUGIN_CLASS_NAME_PREFIX", Q.All)?.GetValue(null) ?? "%PLUGIN%_");
-        return new JObject { { "plugin_type", pt.FullName + ", " + pt.Assembly.GetName().Name }, { "id", id }, { "fingerprint", fp },
-            { "add_returned", added == null ? null : added.GetType().FullName + ": " + Convert.ToString(added) },
-            { "class", added is string s && s.StartsWith(prefix) ? s : prefix + id + "_%FP%_" + fp }, { "catalog", catalog[0].FullName } };
+        var added = addM.Invoke(null, new object[] { script }) as string;
+        var catalog = types.FirstOrDefault(t => t.Name == "Catalog" && t.GetMethod("Init", Q.All, null, Type.EmptyTypes, null) != null);
+        if (catalog == null) throw new Exception("Designer's Catalog type (with Init) is not loaded");
+        catalog.GetMethod("Init", Q.All, null, Type.EmptyTypes, null).Invoke(null, null);
+        var prefixField = pt.GetField("PLUGIN_CLASS_NAME_PREFIX", Q.All);
+        var prefix = prefixField != null ? Convert.ToString(prefixField.GetValue(null)) : "%PLUGIN%_";
+        var cls = added != null && added.StartsWith(prefix) ? added : prefix + id;
+        return new JObject { { "id", id }, { "fingerprint", fp }, { "class", cls } };
+    }
+
+    // Every type in the loaded assemblies (a mixed-mode one may load only partly).
+    static List<Type> LoadedTypes()
+    {
+        var list = new List<Type>();
+        foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            try { list.AddRange(a.GetTypes()); }
+            catch (System.Reflection.ReflectionTypeLoadException e) { list.AddRange(e.Types.Where(t => t != null)); }
+            catch { }
+        }
+        return list;
     }
 
     // Takes a schematic object off its page: finds the layer that holds it (wires and blocks are added with
