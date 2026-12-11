@@ -11,6 +11,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Reflection;
 using Newtonsoft.Json.Linq;
 
@@ -742,10 +743,19 @@ static class QsysHelper
                 var v = cached[k]; var s = (string)v.GetType().GetField("String").GetValue(v);
                 var vo = new JObject();
                 if (s != null) vo["string"] = s;
+                // A stored value keeps its number and position beside its display string; report both, so a design
+                // can be rebuilt from numbers rather than from Designer parsing each string again.
+                var rawValue = Convert.ToDouble(v.GetType().GetField("Value").GetValue(v));
+                var rawPos = Convert.ToDouble(v.GetType().GetField("Position").GetValue(v));
+                if (s != null)
+                {
+                    if (!double.IsNaN(rawValue)) vo["value"] = rawValue;
+                    if (!double.IsNaN(rawPos)) vo["position"] = rawPos;
+                }
                 else
                 {
-                    vo["value"] = Convert.ToDouble(v.GetType().GetField("Value").GetValue(v));
-                    var p = Convert.ToDouble(v.GetType().GetField("Position").GetValue(v));
+                    vo["value"] = rawValue;
+                    var p = rawPos;
                     vo["position"] = double.IsNaN(p) ? null : (JToken)p;
                     var d = Descriptor(c, Convert.ToString(k));
                     var known = KnownRange((string)Q.Get(c, "ClassName"), Convert.ToString(k));
@@ -795,6 +805,7 @@ static class QsysHelper
                 graphics.Add(go);
             }
         res["graphics"] = graphics;
+        res["snapshots"] = SnapshotBanks(doc);
         var byId = comps.ToDictionary(c => Convert.ToString(Q.Get(c, "Id")), c => c);
         var ucis = new JArray();
         foreach (var panel in Q.L(Q.Get(doc, "WebPanels")))
@@ -1061,6 +1072,78 @@ static class QsysHelper
         if (gs["fill"] != null) Q.Set(g, "Fill", Q.C((string)gs["fill"]));
         if (gs["stroke_color"] != null) Q.Set(g, "StrokeColor", Q.C((string)gs["stroke_color"]));
         if (gs["font_size"] != null) Q.Set(g, "FontSize", (double)gs["font_size"]);
+    }
+
+    // Snapshot banks: what each captures and which snapshots hold saved data. The saved values are files inside
+    // the design ("controlset.<bank>.snapshot.<n>", "controlset.global.snapshot.<n>") in a compressed format the
+    // engine writes; they're listed by size and checksum (their last 32 characters), not decoded.
+    static JArray SnapshotBanks(object doc)
+    {
+        var files = new Dictionary<string, byte[]>();
+        var cf = Q.TryGet(doc, "CoreFiles");
+        if (cf != null)
+            foreach (var f in Q.L(cf))
+            {
+                var fn = Convert.ToString(Q.TryF(f, "FileName"));
+                var data = Q.TryF(f, "Contents") as byte[];
+                if (fn.StartsWith("controlset.") && data != null) files[fn] = data;
+            }
+        var banks = new JArray();
+        foreach (var b in Q.L(Q.Get(doc, "Snapshots")))
+        {
+            bool global = b.GetType().Name == "GlobalBank";
+            var bj = new JObject { { "name", Convert.ToString(Q.Get(b, "Name")) }, { "global", global },
+                { "count", Convert.ToInt32(Q.Get(b, "Count")) }, { "mode", Convert.ToString(Q.Get(b, "Mode")) } };
+            var al = FieldUp(b, "_EnableAutoLoad"); var asv = FieldUp(b, "_EnableAutoSave"); var ast = FieldUp(b, "_AutoSaveTimeout");
+            if (al != null) bj["autoload"] = (bool)al;
+            if (asv != null) bj["autosave"] = (bool)asv;
+            if (ast != null) bj["autosave_seconds"] = Convert.ToInt32(ast);
+            var comps = new JArray();
+            foreach (var sc in Q.L(Q.Get(b, "Components")))
+            {
+                var dc = Q.TryGet(sc, "DesignComponent");
+                var cj = new JObject { { "component", dc == null ? null : NameOf(dc) }, { "all_controls", Convert.ToBoolean(Q.TryGet(sc, "IsInclusive") ?? false) } };
+                var ctls = new JArray();
+                foreach (var ctl in Q.L(Q.Get(sc, "Controls"))) ctls.Add(Convert.ToString(Q.Get(ctl, "CodeName")));
+                cj["controls"] = ctls;
+                comps.Add(cj);
+            }
+            bj["components"] = comps;
+            string fileKey = global ? "global" : null;
+            var placed = new JArray();
+            foreach (var pc in Q.L(Q.Get(b, "PlacedComponents")))
+            {
+                string page = null;
+                foreach (var pg in Q.L(Q.Get(doc, "Pages")))
+                    if (Q.L(Q.Get(pg, "AllChildren")).Contains(pc)) page = Convert.ToString(Q.Get(pg, "Title"));
+                placed.Add(new JObject { { "name", NameOf(pc) }, { "page", page } });
+                if (fileKey == null) fileKey = Convert.ToString(Q.GetProp(pc, "code_name"));
+            }
+            bj["placed"] = placed;
+            var saved = new JArray();
+            if (fileKey != null)
+                foreach (var kv in files.Where(kv => kv.Key.StartsWith("controlset." + fileKey + ".snapshot.")).OrderBy(kv => kv.Key.Length).ThenBy(kv => kv.Key))
+                {
+                    int n; int.TryParse(kv.Key.Substring(kv.Key.LastIndexOf('.') + 1), out n);
+                    var data = kv.Value;
+                    var tail = data.Length >= 32 ? Encoding.ASCII.GetString(data, data.Length - 32, 32) : "";
+                    saved.Add(new JObject { { "snapshot", n }, { "bytes", data.Length }, { "checksum", tail } });
+                }
+            bj["saved"] = saved;
+            banks.Add(bj);
+        }
+        return banks;
+    }
+
+    // A field by name on the object's class or any base class (private fields of a base aren't found otherwise).
+    static object FieldUp(object o, string name)
+    {
+        for (var t = o.GetType(); t != null; t = t.BaseType)
+        {
+            var f = t.GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly);
+            if (f != null) return f.GetValue(o);
+        }
+        return null;
     }
 
     // The schematic page a block sits on.

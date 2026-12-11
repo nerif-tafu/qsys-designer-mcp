@@ -164,7 +164,7 @@ def read(path: str, designer_version: str | None = None) -> dict:
 
 def summarise(design: dict, components: list[str] | None = None, include: set[str] | None = None) -> dict:
     """Trim a read-back for display: optional component filter and sections."""
-    include = include or {"properties", "values", "pins", "wires", "signals", "ucis"}
+    include = include or {"properties", "values", "pins", "wires", "signals", "ucis", "snapshots"}
     d = {k: design[k] for k in ("path", "bytes", "designer", "saved_by", "core", "usb_slots", "inventory", "pages") if k in design}
     comps = design["components"]
     if components:
@@ -183,6 +183,8 @@ def summarise(design: dict, components: list[str] | None = None, include: set[st
         d["graphics"] = design.get("graphics", [])
     if "ucis" in include:
         d["ucis"] = design["ucis"]
+    if "snapshots" in include and "snapshots" in design:
+        d["snapshots"] = design["snapshots"]
     return d
 
 
@@ -234,6 +236,20 @@ def diff(a: dict, b: dict) -> dict:
         sb = {tuple(w) for w in b.get(key, [])}
         if sa != sb:
             out[key] = {"removed": sorted(sa - sb), "added": sorted(sb - sa)}
+    sa = {bank["name"]: bank for bank in a.get("snapshots", [])}
+    sb = {bank["name"]: bank for bank in b.get("snapshots", [])}
+    snap = {}
+    if set(sa) - set(sb):
+        snap["banks_removed"] = sorted(set(sa) - set(sb))
+    if set(sb) - set(sa):
+        snap["banks_added"] = sorted(set(sb) - set(sa))
+    for n in sorted(set(sa) & set(sb)):
+        x, y = sa[n], sb[n]
+        d = {k: {"from": x.get(k), "to": y.get(k)} for k in sorted(set(x) | set(y)) if x.get(k) != y.get(k)}
+        if d:
+            snap.setdefault("banks_changed", {})[n] = d
+    if snap:
+        out["snapshots"] = snap
     for key in ("graphics", "ucis"):
         if a.get(key) != b.get(key):
             ga, gb = a.get(key) or [], b.get(key) or []

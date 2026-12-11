@@ -118,3 +118,17 @@ def test_build_places_a_plugin_from_source(tmp_path):
     designs.build(spec, str(out))
     plug = designs.read(str(out))["components"][0]
     assert plug["class"].startswith("%PLUGIN%_qsys-designer-mcp.tests.minimal") and plug["properties"]["Greeting"] == "hey"
+
+
+@pytest.mark.skipif(not INSTALLS, reason="Q-SYS Designer is not installed")
+def test_read_returns_numbers_for_display_values_and_the_global_bank(tmp_path):
+    spec = {"core": {"model": "Core 8 Flex"}, "pages": ["Main"],
+            "components": [{"name": "HP", "class": "filter_highpass", "x": 0, "y": 0, "values": {"frequency": 70}}]}
+    out = tmp_path / "values.qsys"
+    designs.build(spec, str(out))
+    d = designs.read(str(out))
+    freq = next(c for c in d["components"] if c["name"] == "HP")["values"]["frequency"]
+    assert freq["value"] == pytest.approx(70) and 0 < freq["position"] < 1
+    assert all("value" in v and "position" in v for c in d["components"] for v in c["values"].values() if "string" in v)
+    banks = d["snapshots"]
+    assert len(banks) == 1 and banks[0]["global"] and banks[0]["count"] == 4 and banks[0]["components"] == []

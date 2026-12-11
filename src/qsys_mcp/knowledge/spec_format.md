@@ -112,6 +112,7 @@ Two tools check a built design:
 
 - `read_design` reads a saved file back.
 - `check_design` runs static checks on it: unique names, unconnected pins, stored positions, and signal paths.
+- `read_design` also returns stored values with their number and position beside the display text (`{"string": "5.00ms", "value": 0.005, "position": 0}`), so a value read from one design can be given to `values` as `{"value": v, "position": p}`, and the snapshot banks (`snapshots`): what each captures and which snapshots hold saved data.
 - `diff_designs` compares two saved files: blocks added, removed or changed (properties, values, pins, position), wires and Signal Names as sets.
 
 ## Changing a saved design

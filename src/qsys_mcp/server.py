@@ -199,8 +199,11 @@ def read_design(path: str, components: list[str] | None = None, sections: list[s
     """Read a saved .qsys back: core, USB, inventory, pages, every component (class, name, Script Access,
     properties, stored values with positions, pins), wires and UCIs. Uses the Designer version that
     saved the file. Filter with components=[names] and sections (any of properties, values, pins,
-    wires, signals, graphics, ucis) for big designs. "signals" lists Signal Name connections as
-    [from, to, name]; components carry w/h. Works on any design, not only ones built here."""
+    wires, signals, graphics, ucis, snapshots) for big designs. "signals" lists Signal Name connections as
+    [from, to, name]; components carry w/h. Stored values carry their number and 0..1 position beside the
+    display string. "snapshots" lists each bank (count, mode, autoload/autosave, the blocks and controls it
+    captures, its placed block) and which snapshots hold saved data (size and checksum; the values themselves
+    are in an engine format that isn't decoded). Works on any design, not only ones built here."""
     d = designs.read(path)
     return designs.summarise(d, components, set(sections) if sections else None)
 
@@ -210,8 +213,8 @@ def diff_designs(path_a: str, path_b: str) -> dict:
     """What changed between two saved designs (a = before, b = after), from a full read of each: blocks
     added and removed (matched by name), and per block the class, page, position, label, Script Access,
     properties, stored values and pins that differ; wires and Signal Names as sets; core, inventory, pages,
-    schematic graphics and UCIs. Use it after edit_design to prove only the intended changes landed.
-    Snapshots aren't read, so they aren't compared."""
+    schematic graphics, UCIs and snapshot banks (settings, captured controls, which snapshots are saved and
+    their checksums). Use it after edit_design to prove only the intended changes landed."""
     return designs.diff(designs.read(path_a), designs.read(path_b))
 
 
