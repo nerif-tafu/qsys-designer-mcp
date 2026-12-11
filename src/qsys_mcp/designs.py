@@ -117,6 +117,33 @@ def build(spec: dict, path: str, overwrite: bool = False, designer_version: str 
     return res
 
 
+def edit(path: str, out_path: str, overwrite: bool = False, remove: list[str] | None = None,
+         unwire: list[list[str]] | None = None, labels: list[list[str]] | None = None,
+         set: list[dict] | None = None, add: list[dict] | None = None) -> dict:
+    path = os.path.abspath(path)
+    out_path = os.path.abspath(out_path)
+    if not os.path.isfile(path):
+        raise FileNotFoundError(path)
+    if not out_path.lower().endswith(".qsys"):
+        raise SpecError("out_path must end in .qsys")
+    if os.path.normcase(out_path) == os.path.normcase(path):
+        raise SpecError("out_path must differ from path: an edit always writes a new file")
+    if os.path.exists(out_path) and not overwrite:
+        raise FileExistsError(f"{out_path} exists. Pick a new file name, or pass overwrite=True if replacing it is intended.")
+    add = [dict(a) for a in (add or [])]
+    for a in add:
+        if a.get("plugin_file"):
+            a["plugin_file"] = os.path.abspath(a["plugin_file"])
+            if not os.path.isfile(a["plugin_file"]):
+                raise FileNotFoundError(a["plugin_file"])
+        elif not a.get("class"):
+            raise SpecError(f"add {a.get('name')}: give a class or a plugin_file")
+    inst = headless.pick(None, for_file=path)
+    return headless.run({"command": "edit", "path": path, "out_path": out_path, "overwrite": overwrite,
+                         "remove": remove or [], "unwire": unwire or [], "labels": labels or [],
+                         "set": set or [], "add": add}, inst)
+
+
 def read(path: str, designer_version: str | None = None) -> dict:
     path = os.path.abspath(path)
     if not os.path.isfile(path):

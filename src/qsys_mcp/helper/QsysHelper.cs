@@ -48,8 +48,19 @@ static class QsysHelper
         }
         catch (Exception ex)
         {
-            while (ex.InnerException != null) ex = ex.InnerException;
+            var outer = ex;
+            var context = new List<string>();   // what each wrapping exception added (a Step's label), outermost first
+            while (ex.InnerException != null)
+            {
+                if (!(ex is System.Reflection.TargetInvocationException)) context.Add(ex.Message);
+                ex = ex.InnerException;
+            }
             response = new JObject { { "ok", false }, { "error", ex.GetType().Name + ": " + ex.Message }, { "trace", ex.StackTrace } };
+            if (context.Count > 0) response["context"] = new JArray(context);
+            var frames = new List<string>();
+            for (var e = outer; e != null; e = e.InnerException)
+                frames.AddRange((e.StackTrace ?? "").Split('\n').Select(l => l.Trim()).Where(l => l.Contains("QSC") || l.Contains("QsysHelper") || l.Contains("Q-Sys")));
+            if (frames.Count > 0) response["frames"] = new JArray(frames.Distinct().Take(30));
         }
         File.WriteAllText(responsePath, response.ToString());
     }
@@ -839,10 +850,11 @@ static class QsysHelper
         return new JObject { { "path", outPath }, { "values", done } };
     }
 
-    // edit: {path, out_path, overwrite?, remove:[component names], unwire:[[from, to]], labels:[[endpoint, signal name or ""]]}
-    // Removes blocks (and every wire on their pins), removes wires, and sets or clears pins' Signal Names, then saves
-    // to out_path. Everything else in the design is kept as saved. It cannot add: a block or wire added to a loaded
-    // design is not written by the save (tried with build's calls, on the block layer, inside an operation; 2026-12-10).
+    // edit: {path, out_path, overwrite?, remove:[component names], unwire:[[from, to]], labels:[[endpoint, signal name or ""]],
+    //        set:[{component, properties, code}], add:[{name, class | plugin_file, page, x, y, properties, script_access, label}]}
+    // Removes blocks (and every wire on their pins), removes wires, sets or clears pins' Signal Names, changes existing
+    // blocks and places new ones (plugins from their .lua), then saves to out_path. Everything else is kept as saved.
+    // A block added to a loaded design is written by the save only once attached, so every element is attached first.
     static JObject Edit(JObject req)
     {
         var path = Path.GetFullPath((string)req["path"]);
@@ -886,8 +898,92 @@ static class QsysHelper
             Q.Set(pin, "Label", sig);
             labelled.Add(new JObject { { "pin", ep }, { "was", before }, { "now", sig } });
         }
-        Save(doc, outPath);
-        return new JObject { { "path", outPath }, { "removed", removed }, { "unwired", unwired }, { "labels", labelled }, { "removed_with", new JArray(how) } };
+        // set: [{component, properties:{name: value}, code: "lua"}] changes existing blocks' properties (a Text Controller's
+        // control specs are its "config" property, as JSON) and a script block's code
+        var set = new JArray();
+        foreach (JObject s in (req["set"] as JArray ?? new JArray()))
+        {
+            object c;
+            if (!comps.TryGetValue((string)s["component"], out c)) throw new Exception("no component " + s["component"]);
+            var changedProps = new JArray();
+            var props = s["properties"] as JObject;
+            if (props != null)
+            {
+                foreach (var kv in props) { Step("set " + kv.Key, () => Q.SetProp(c, kv.Key, Scalar(kv.Value))); changedProps.Add(kv.Key); }
+                Step("refresh", () => Q.Refresh(c));
+            }
+            if (s["code"] != null) Step("code", () => StoreString(c, "code", (string)s["code"]));
+            set.Add(new JObject { { "component", (string)s["component"] }, { "properties", changedProps }, { "code", s["code"] != null } });
+        }
+        // add: [{name, class | plugin_file, page, x, y, properties, script_access, label}] places new blocks; plugin_file
+        // registers a plugin's .lua with Designer's catalog first and places it with its source embedded, as Designer does.
+        // New blocks are written by the save only once attached (AttachAll below).
+        var added = new JArray();
+        foreach (JObject cs in (req["add"] as JArray ?? new JArray()))
+        {
+            var name = (string)cs["name"];
+            if (comps.ContainsKey(name)) throw new Exception("component " + name + " exists");
+            var cls = (string)cs["class"];
+            JObject pluginInfo = null;
+            if (cs["plugin_file"] != null) { pluginInfo = RegisterPlugin(File.ReadAllText((string)cs["plugin_file"])); cls = (string)pluginInfo["class"]; }
+            var c = Q.NewComponent(cls);
+            // A plugin block is saved with the class Plugin.Add registered (no fingerprint). Designer appends the
+            // fingerprint itself when it opens the design (PluginManager.AddPluginComponent, from the embedded source);
+            // setting FPClassName here looks up a class the headless catalog doesn't have and fails on a UI dialog.
+            var props = cs["properties"] as JObject;
+            if (props != null) foreach (var kv in props) Q.SetProp(c, kv.Key, Scalar(kv.Value));
+            Q.Refresh(c);
+            var pageName = (string)cs["page"];
+            var page = Q.L(Q.Get(doc, "Pages")).FirstOrDefault(p => pageName == null || Convert.ToString(Q.Get(p, "Title")) == pageName);
+            if (page == null) throw new Exception("no page " + pageName);
+            Q.Set(c, "Position", new System.Windows.Point((double?)cs["x"] ?? 0, (double?)cs["y"] ?? 0));
+            Q.Call(Q.L(Q.Get(page, "Layers"))[0], "AddChild", c);
+            Q.Set(c, "CodeName", name);
+            Q.Set(c, "UserLabel", (string)cs["label"] ?? name);
+            SetAccess(c, (string)cs["script_access"] ?? "None");
+            comps[name] = c;
+            var row = new JObject { { "component", name }, { "class", Convert.ToString(Q.Get(c, "ClassName")) }, { "code_name", Convert.ToString(Q.Get(c, "CodeName")) } };
+            if (pluginInfo != null) row["plugin"] = pluginInfo;
+            added.Add(row);
+        }
+        Step("attach", () => AttachAll(doc));
+        Step("save", () => Save(doc, outPath));
+        return new JObject { { "path", outPath }, { "removed", removed }, { "unwired", unwired }, { "labels", labelled }, { "set", set }, { "added", added }, { "removed_with", new JArray(how) } };
+    }
+
+    static void Step(string what, Action a)
+    {
+        try { a(); }
+        catch (Exception e) { var x = e; while (x is System.Reflection.TargetInvocationException && x.InnerException != null) x = x.InnerException; throw new Exception(what + ": " + x.GetType().Name + ": " + x.Message + " @ " + string.Join(" | ", (x.StackTrace ?? "").Split('\n').Where(l => l.Contains("QSC") || l.Contains("QsysHelper")).Take(8).Select(l => l.Trim())), x); }
+    }
+
+    // Registers a plugin's Lua source with Designer's catalog, as its plugin manager does for a file in the plugins
+    // folder (Plugin.Add, then Catalog.Init), and returns the class name a placed block takes:
+    // "%PLUGIN%_<Id>_%FP%_<fingerprint>".
+    static JObject RegisterPlugin(string script)
+    {
+        var asms = AppDomain.CurrentDomain.GetAssemblies();
+        Func<string, Type> find = n => asms.SelectMany(a => { try { return a.GetTypes(); } catch (System.Reflection.ReflectionTypeLoadException e) { return e.Types.Where(t => t != null).ToArray(); } catch { return new Type[0]; } })
+            .FirstOrDefault(t => t.FullName == n);
+        var pluginT = Q.T("QSC.QSys.Util.FileHandler.Managers.PluginManager").Assembly.GetTypes()
+            .Concat(asms.Where(a => a.GetName().Name == "QSysComponents").SelectMany(a => { try { return a.GetTypes(); } catch (System.Reflection.ReflectionTypeLoadException e) { return e.Types.Where(t => t != null).ToArray(); } }))
+            .Where(t => t.Name == "Plugin" && t.GetMethod("GetInfoFingerprint", Q.All) != null).ToList();
+        if (pluginT.Count == 0) throw new Exception("no Plugin type with GetInfoFingerprint among: " + string.Join(", ", asms.Select(a => a.GetName().Name)));
+        var pt = pluginT[0];
+        var fpM = pt.GetMethods(Q.All).First(m => m.Name == "GetInfoFingerprint" && m.GetParameters().Length == 1);
+        var info = fpM.Invoke(null, new object[] { script });
+        var id = Convert.ToString(Q.Get(info, "Id")); var fp = Convert.ToString(Q.Get(info, "Fingerprint"));
+        var addM = pt.GetMethods(Q.All).First(m => m.Name == "Add" && m.GetParameters().Length == 1 && m.GetParameters()[0].ParameterType == typeof(string));
+        var added = addM.Invoke(null, new object[] { script });
+        var catalog = AppDomain.CurrentDomain.GetAssemblies()
+            .SelectMany(a => { try { return a.GetTypes(); } catch (System.Reflection.ReflectionTypeLoadException e) { return e.Types.Where(t => t != null).ToArray(); } catch { return new Type[0]; } })
+            .Where(t => t.Name == "Catalog" && t.GetMethod("Init", Q.All, null, Type.EmptyTypes, null) != null).ToList();
+        if (catalog.Count == 0) throw new Exception("no Catalog.Init() in any loaded assembly");
+        catalog[0].GetMethod("Init", Q.All, null, Type.EmptyTypes, null).Invoke(null, null);
+        var prefix = Convert.ToString(pt.GetField("PLUGIN_CLASS_NAME_PREFIX", Q.All)?.GetValue(null) ?? "%PLUGIN%_");
+        return new JObject { { "plugin_type", pt.FullName + ", " + pt.Assembly.GetName().Name }, { "id", id }, { "fingerprint", fp },
+            { "add_returned", added == null ? null : added.GetType().FullName + ": " + Convert.ToString(added) },
+            { "class", added is string s && s.StartsWith(prefix) ? s : prefix + id + "_%FP%_" + fp }, { "catalog", catalog[0].FullName } };
     }
 
     // Takes a schematic object off its page: finds the layer that holds it (wires and blocks are added with

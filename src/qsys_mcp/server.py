@@ -172,6 +172,22 @@ def build_design(spec: dict, path: str, overwrite: bool = False, designer_versio
     return designs.build(spec, path, overwrite, designer_version, spec_dir)
 
 
+@tool(WRITES_FILE)
+def edit_design(path: str, out_path: str, overwrite: bool = False, remove: list[str] | None = None,
+                unwire: list[list[str]] | None = None, labels: list[list[str]] | None = None,
+                set: list[dict] | None = None, add: list[dict] | None = None) -> dict:
+    """Change a saved design and write the result to a NEW file (out_path must differ from path); everything
+    not named is kept as saved, so a hand-edited design survives. Uses the Designer version that saved it.
+    remove: component names (their wires go too). unwire: [[from_pin, to_pin]]. labels: [[pin, signal name
+    or ""]] sets or clears Signal Names. set: [{component, properties: {name: value}, code: "lua"}] changes
+    existing blocks (a Text Controller's controls are its "config" property, JSON; its script is "code",
+    give it in properties too to replace both copies). add: [{name, class | plugin_file, page, x, y,
+    properties, script_access, label}] places new blocks; plugin_file is a plugin's .lua (Windows path):
+    it's registered with Designer's catalog and placed with its source embedded, as dragging it in does.
+    Read the result back (read_design) and diff it before handing it on; open it in Designer to confirm."""
+    return designs.edit(path, out_path, overwrite, remove, unwire, labels, set, add)
+
+
 @tool(READ_ONLY)
 def read_design(path: str, components: list[str] | None = None, sections: list[str] | None = None) -> dict:
     """Read a saved .qsys back: core, USB, inventory, pages, every component (class, name, Script Access,
