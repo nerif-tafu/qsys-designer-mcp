@@ -22,7 +22,7 @@ def test_validate_reports_problems():
     ], "wires": [["G1.out.1", "MISSING.in.1"], ["G1.in.1", "G1.out.1"]]}
     _, problems = designs.validate(spec)
     text = "\n".join(problems)
-    for expected in ("duplicate name G1", "'bad name'", "exactly one of 'class' or 'inventory'", "page 'Nope'",
+    for expected in ("duplicate name G1", "'bad name'", "exactly one of 'class', 'inventory' or 'plugin_file'", "page 'Nope'",
                      "script_access", "no component MISSING", "should look like NAME.out"):
         assert expected in text
 
@@ -88,3 +88,14 @@ def test_check_flags_missing_positions():
     d["components"][0]["values"] = {"gain": {"value": -6, "position": None}}
     r = designs.check(d)
     assert not next(x for x in r["results"] if x["check"] == "every stored value has a position")["pass"]
+
+
+def test_diff_reports_snapshot_bank_changes():
+    a = {"components": [], "wires": [], "snapshots": [{"name": "Global", "count": 4, "saved": []},
+                                                      {"name": "Presets", "count": 8, "saved": [{"snapshot": 1, "bytes": 10, "checksum": "A"}]}]}
+    b = {"components": [], "wires": [], "snapshots": [{"name": "Global", "count": 4, "saved": []},
+                                                      {"name": "Presets", "count": 8, "saved": [{"snapshot": 1, "bytes": 12, "checksum": "B"}]},
+                                                      {"name": "Cams", "count": 10, "saved": []}]}
+    changes = designs.diff(a, b)["changes"]["snapshots"]
+    assert changes["banks_added"] == ["Cams"] and list(changes["banks_changed"]) == ["Presets"]
+    assert designs.diff(a, a) == {"identical": True, "changes": {}}

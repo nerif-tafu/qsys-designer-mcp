@@ -11,6 +11,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Reflection;
 using Newtonsoft.Json.Linq;
 
@@ -48,8 +49,19 @@ static class QsysHelper
         }
         catch (Exception ex)
         {
-            while (ex.InnerException != null) ex = ex.InnerException;
+            var outer = ex;
+            var context = new List<string>();   // what each wrapping exception added (a Step's label), outermost first
+            while (ex.InnerException != null)
+            {
+                if (!(ex is System.Reflection.TargetInvocationException)) context.Add(ex.Message);
+                ex = ex.InnerException;
+            }
             response = new JObject { { "ok", false }, { "error", ex.GetType().Name + ": " + ex.Message }, { "trace", ex.StackTrace } };
+            if (context.Count > 0) response["context"] = new JArray(context);
+            var frames = new List<string>();
+            for (var e = outer; e != null; e = e.InnerException)
+                frames.AddRange((e.StackTrace ?? "").Split('\n').Select(l => l.Trim()).Where(l => l.Contains("QSC") || l.Contains("QsysHelper") || l.Contains("Q-Sys")));
+            if (frames.Count > 0) response["frames"] = new JArray(frames.Distinct().Take(30));
         }
         File.WriteAllText(responsePath, response.ToString());
     }
@@ -64,6 +76,7 @@ static class QsysHelper
             case "read": return Read((string)req["path"]);
             case "set_values": return SetValues(req);
             case "copy": return Copy(req);
+            case "edit": return Edit(req);
             default: throw new Exception("unknown command " + req["command"]);
         }
     }
@@ -153,7 +166,12 @@ static class QsysHelper
         {
             int i = 0;
             foreach (var p in Q.Pins(comp, dir))
-                arr.Add(new JObject { { "dir", dir == "Input" ? "in" : "out" }, { "index", ++i }, { "name", Q.PinName(p) } });
+            {
+                var o = new JObject { { "dir", dir == "Input" ? "in" : "out" }, { "index", ++i }, { "name", Q.PinName(p) } };
+                var sig = Convert.ToString(Q.TryGet(p, "Label"));
+                if (!string.IsNullOrEmpty(sig)) o["signal"] = sig;
+                arr.Add(o);
+            }
         }
         return arr;
     }
@@ -345,6 +363,16 @@ static class QsysHelper
             pages[pageNames[i]] = page;
         }
 
+        // schematic graphics: section headings and group boxes, placed before the blocks so they sit behind them
+        int graphicCount = 0;
+        foreach (JObject gs in (spec["graphics"] as JArray ?? new JArray()))
+        {
+            var gpage = (string)gs["page"] ?? pageNames[0];
+            if (!pages.ContainsKey(gpage)) throw new Exception("graphic on unknown page '" + gpage + "'");
+            AddGraphic(Q.L(Q.Get(pages[gpage], "Layers"))[0], gs, graphicCount);
+            graphicCount++;
+        }
+
         // components
         var comps = new Dictionary<string, object>(StringComparer.Ordinal);
         var compPage = new Dictionary<object, string>();
@@ -365,7 +393,9 @@ static class QsysHelper
             }
             else
             {
-                c = Q.NewComponent((string)cs["class"]);
+                var cls = (string)cs["class"];
+                if (cs["plugin_file"] != null) cls = (string)RegisterPlugin(File.ReadAllText((string)cs["plugin_file"]))["class"];
+                c = Q.NewComponent(cls);
                 var props = cs["properties"] as JObject;
                 if (props != null) foreach (var kv in props) Q.SetProp(c, kv.Key, Scalar(kv.Value));
                 var tc = cs["text_controller"] as JObject;
@@ -396,16 +426,29 @@ static class QsysHelper
         }
 
         // wires
-        int wireCount = 0;
+        int wireCount = 0, signalCount = 0;
         foreach (var w in (spec["wires"] as JArray ?? new JArray()))
         {
-            string from, to;
-            if (w.Type == JTokenType.Array) { from = (string)w[0]; to = (string)w[1]; }
-            else { from = (string)w["from"]; to = (string)w["to"]; }
+            string from, to, signal = null;
+            if (w.Type == JTokenType.Array) { from = (string)w[0]; to = (string)w[1]; if (w.Count() > 2) signal = (string)w[2]; }
+            else { from = (string)w["from"]; to = (string)w["to"]; signal = (string)w["signal"]; }
             var a = ResolvePin(comps, from, "Output");
             var b = ResolvePin(comps, to, "Input");
             if (Q.F(a, "Domain").ToString() != Q.F(b, "Domain").ToString())
                 throw new Exception("wire " + from + " -> " + to + ": pin types differ (" + Q.F(a, "Domain") + " vs " + Q.F(b, "Domain") + ")");
+            if (!string.IsNullOrEmpty(signal))
+            {
+                // a Signal Name: both pins carry the same label and Designer connects them, across pages too
+                foreach (var pin in new[] { a, b })
+                {
+                    var cur = Convert.ToString(Q.Get(pin, "Label"));
+                    if (!string.IsNullOrEmpty(cur) && !cur.Equals(signal, StringComparison.OrdinalIgnoreCase))
+                        throw new Exception("pin " + (pin == a ? from : to) + " already carries signal '" + cur + "', not '" + signal + "'");
+                    Q.Set(pin, "Label", signal);
+                }
+                signalCount++;
+                continue;
+            }
             var pa = compPage[Q.F(a, "Provider")]; var pb = compPage[Q.F(b, "Provider")];
             if (pa != pb) throw new Exception("wire " + from + " -> " + to + " crosses pages (" + pa + " / " + pb + "); Q-SYS wires must stay on one page");
             var wire = Activator.CreateInstance(Q.T("QSC.QSys.Design.Wire"), true);
@@ -424,7 +467,7 @@ static class QsysHelper
         Save(doc, path);
         return new JObject {
             { "path", path }, { "bytes", new FileInfo(path).Length }, { "designer_version", DesignerVersion() },
-            { "core", Convert.ToString(Q.Get(core, "CoreModelPretty")) }, { "components", comps.Count }, { "wires", wireCount },
+            { "core", Convert.ToString(Q.Get(core, "CoreModelPretty")) }, { "components", comps.Count }, { "wires", wireCount }, { "signals", signalCount }, { "graphics", graphicCount },
             { "uci_elements", uciElements }, { "values", valuesOut }, { "warnings", warnings } };
     }
 
@@ -688,6 +731,10 @@ static class QsysHelper
                 { "page", pageOf[c] }, { "script_access", Q.Get(c, "ScriptAccess").ToString() } };
             var pos = (System.Windows.Point)Q.Get(c, "Position");
             o["x"] = pos.X; o["y"] = pos.Y;
+            var userLabel = Convert.ToString(Q.TryGet(c, "UserLabel"));
+            if (!string.IsNullOrEmpty(userLabel)) o["user_label"] = userLabel;
+            var csize = Q.TryGet(c, "Size");
+            if (csize is System.Windows.Size) { o["w"] = ((System.Windows.Size)csize).Width; o["h"] = ((System.Windows.Size)csize).Height; }
             o["properties"] = Props(c);
             var vals = new JObject();
             var cached = (IDictionary)Q.Get(c, "CachedControlValues");
@@ -696,10 +743,19 @@ static class QsysHelper
                 var v = cached[k]; var s = (string)v.GetType().GetField("String").GetValue(v);
                 var vo = new JObject();
                 if (s != null) vo["string"] = s;
+                // A stored value keeps its number and position beside its display string; report both, so a design
+                // can be rebuilt from numbers rather than from Designer parsing each string again.
+                var rawValue = Convert.ToDouble(v.GetType().GetField("Value").GetValue(v));
+                var rawPos = Convert.ToDouble(v.GetType().GetField("Position").GetValue(v));
+                if (s != null)
+                {
+                    if (!double.IsNaN(rawValue)) vo["value"] = rawValue;
+                    if (!double.IsNaN(rawPos)) vo["position"] = rawPos;
+                }
                 else
                 {
-                    vo["value"] = Convert.ToDouble(v.GetType().GetField("Value").GetValue(v));
-                    var p = Convert.ToDouble(v.GetType().GetField("Position").GetValue(v));
+                    vo["value"] = rawValue;
+                    var p = rawPos;
                     vo["position"] = double.IsNaN(p) ? null : (JToken)p;
                     var d = Descriptor(c, Convert.ToString(k));
                     var known = KnownRange((string)Q.Get(c, "ClassName"), Convert.ToString(k));
@@ -715,6 +771,41 @@ static class QsysHelper
         }
         res["components"] = compsOut;
         res["wires"] = new JArray(wires.Select(w => new JArray(Ref(Q.Get(w, "PinA")), Ref(Q.Get(w, "PinB")))));
+        // Signal Names: every output pin connects to every input pin with the same label (not case-sensitive)
+        var signals = new JArray();
+        var labelled = pinRef.Keys.Select(p => new { p, sig = Convert.ToString(Q.TryGet(p, "Label")) })
+            .Where(x => !string.IsNullOrEmpty(x.sig)).GroupBy(x => x.sig.ToLowerInvariant());
+        foreach (var g in labelled)
+            foreach (var o in g.Where(x => pinRef[x.p].Contains(".out.")))
+                foreach (var i in g.Where(x => pinRef[x.p].Contains(".in.")))
+                    signals.Add(new JArray(pinRef[o.p], pinRef[i.p], o.sig));
+        res["signals"] = signals;
+        // schematic graphics (text blocks, group boxes) for rendering
+        var graphics = new JArray();
+        foreach (var page in Q.L(Q.Get(doc, "Pages")))
+            foreach (var k in Q.L(Q.Get(page, "AllChildren")).Where(k => k.GetType().Namespace == "QSC.QSys.Design.Graphics"))
+            {
+                var gpos = (System.Windows.Point)Q.Get(k, "Position");
+                var go = new JObject { { "type", k.GetType().Name }, { "page", Convert.ToString(Q.Get(page, "Title")) }, { "x", gpos.X }, { "y", gpos.Y } };
+                var gsize = Q.TryGet(k, "Size");
+                if (gsize is System.Windows.Size) { go["w"] = ((System.Windows.Size)gsize).Width; go["h"] = ((System.Windows.Size)gsize).Height; }
+                var text = Convert.ToString(Q.TryGet(k, "Label") ?? Q.TryGet(k, "Text"));
+                if (!string.IsNullOrEmpty(text)) go["text"] = text;
+                // colours as #AARRGGBB (the form the spec takes) and the font size, where the element has them
+                foreach (var cp in new[] { new[] { "TextColor", "color" }, new[] { "Fill", "fill" }, new[] { "StrokeColor", "stroke_color" } })
+                {
+                    var cv = Q.TryGet(k, cp[0]);
+                    if (cv == null) continue;
+                    var col = cv.GetType().GetProperty("Color");   // a SolidColorBrush holds its colour
+                    var cs2 = Convert.ToString(col != null ? col.GetValue(cv, null) : cv);
+                    if (!string.IsNullOrEmpty(cs2) && cs2.StartsWith("#")) go[cp[1]] = cs2;
+                }
+                var fs = Q.TryGet(k, "FontSize");
+                if (fs is double) go["font_size"] = (double)fs;
+                graphics.Add(go);
+            }
+        res["graphics"] = graphics;
+        res["snapshots"] = SnapshotBanks(doc);
         var byId = comps.ToDictionary(c => Convert.ToString(Q.Get(c, "Id")), c => c);
         var ucis = new JArray();
         foreach (var panel in Q.L(Q.Get(doc, "WebPanels")))
@@ -765,6 +856,337 @@ static class QsysHelper
         }
         Save(doc, outPath);
         return new JObject { { "path", outPath }, { "values", done } };
+    }
+
+    // edit: {path, out_path, overwrite?, remove:[component names], unwire:[[from, to]], labels:[[endpoint, signal name or ""]],
+    //        set:[{component, properties, code}], add:[{name, class | plugin_file, page, x, y, properties, script_access, label}],
+    //        graphics:[{page, match?, text?, ...}], wire:[[from, to]]}
+    // Removes blocks (and every wire on their pins), removes wires, sets or clears pins' Signal Names, changes existing
+    // blocks and schematic text, places new blocks (plugins from their .lua) and wires pins on one page, then saves. Everything else is kept as saved.
+    // A block added to a loaded design is written by the save only once attached, so every element is attached first.
+    static JObject Edit(JObject req)
+    {
+        var path = Path.GetFullPath((string)req["path"]);
+        var outPath = Path.GetFullPath((string)req["out_path"]);
+        if (outPath.Equals(path, StringComparison.OrdinalIgnoreCase)) throw new Exception("out_path must differ from path");
+        if (File.Exists(outPath) && (bool?)req["overwrite"] != true) throw new Exception(outPath + " exists");
+        var doc = Q.Load(path);
+        var comps = AllComponents(doc).ToDictionary(NameOf, c => c);
+        var removed = new JArray(); var how = new HashSet<string>();
+        foreach (var n in (req["remove"] as JArray ?? new JArray()).Select(t => (string)t))
+        {
+            object c;
+            if (!comps.TryGetValue(n, out c)) throw new Exception("no component " + n);
+            var pins = new HashSet<object>(Q.Pins(c, "Input").Concat(Q.Pins(c, "Output")));
+            int wiresGone = 0;
+            foreach (var page in Q.L(Q.Get(doc, "Pages")))
+                foreach (var k in Q.L(Q.Get(page, "AllChildren")).Where(k => k.GetType().Name == "Wire").ToList())
+                    if (pins.Contains(Q.Get(k, "PinA")) || pins.Contains(Q.Get(k, "PinB"))) { how.Add(Detach(doc, k)); wiresGone++; }
+            how.Add(Detach(doc, c));
+            comps.Remove(n);
+            removed.Add(new JObject { { "component", n }, { "wires_removed", wiresGone } });
+        }
+        // unwire: [[from, to]] removes the wire between two pins
+        var unwired = new JArray();
+        foreach (JArray w in (req["unwire"] as JArray ?? new JArray()))
+        {
+            var a = ResolvePin(comps, (string)w[0], "Output"); var b = ResolvePin(comps, (string)w[1], "Input");
+            var hit = Q.L(Q.Get(doc, "Pages")).SelectMany(pg => Q.L(Q.Get(pg, "AllChildren"))).Where(k => k.GetType().Name == "Wire" &&
+                ((Q.Get(k, "PinA") == a && Q.Get(k, "PinB") == b) || (Q.Get(k, "PinA") == b && Q.Get(k, "PinB") == a))).ToList();
+            if (hit.Count == 0) throw new Exception("no wire " + w[0] + " -> " + w[1]);
+            foreach (var k in hit) how.Add(Detach(doc, k));
+            unwired.Add(new JArray(w[0], w[1]));
+        }
+        var labelled = new JArray();
+        foreach (JArray l in (req["labels"] as JArray ?? new JArray()))
+        {
+            var ep = (string)l[0]; var sig = (string)l[1] ?? "";
+            var dir = ep.IndexOf(".in.", StringComparison.OrdinalIgnoreCase) >= 0 ? "Input" : "Output";
+            var pin = ResolvePin(comps, ep, dir);
+            var before = Convert.ToString(Q.TryGet(pin, "Label"));
+            Q.Set(pin, "Label", sig);
+            labelled.Add(new JObject { { "pin", ep }, { "was", before }, { "now", sig } });
+        }
+        // set: [{component, properties:{name: value}, code: "lua"}] changes existing blocks' properties (a Text Controller's
+        // control specs are its "config" property, as JSON) and a script block's code
+        var set = new JArray();
+        foreach (JObject s in (req["set"] as JArray ?? new JArray()))
+        {
+            object c;
+            if (!comps.TryGetValue((string)s["component"], out c)) throw new Exception("no component " + s["component"]);
+            var changedProps = new JArray();
+            var props = s["properties"] as JObject;
+            if (props != null)
+            {
+                foreach (var kv in props) { Step("set " + kv.Key, () => Q.SetProp(c, kv.Key, Scalar(kv.Value))); changedProps.Add(kv.Key); }
+                Step("refresh", () => Q.Refresh(c));
+            }
+            if (s["code"] != null) Step("code", () => StoreString(c, "code", (string)s["code"]));
+            set.Add(new JObject { { "component", (string)s["component"] }, { "properties", changedProps }, { "code", s["code"] != null } });
+        }
+        // graphics: [{page, match, text?, x?, y?, w?, h?, color?, fill?, stroke_color?, font_size?, remove?}] changes or removes
+        // the one text block or group box on that page whose text is exactly match; without match, adds one ({type: text |
+        // group_box, page, text, x, y, w, h, ...}, as build's graphics)
+        var graphicsDone = new JArray();
+        foreach (JObject g in (req["graphics"] as JArray ?? new JArray()))
+        {
+            var pageName = (string)g["page"];
+            var page = Q.L(Q.Get(doc, "Pages")).FirstOrDefault(p => Convert.ToString(Q.Get(p, "Title")) == pageName);
+            if (page == null) throw new Exception("graphics: no page " + pageName);
+            if (g["match"] == null)
+            {
+                AddGraphic(Q.L(Q.Get(page, "Layers"))[0], g, graphicsDone.Count);
+                graphicsDone.Add(new JObject { { "page", pageName }, { "added", (string)g["text"] ?? "" } });
+                continue;
+            }
+            var match = (string)g["match"];
+            var hits = Q.L(Q.Get(page, "AllChildren")).Where(k => k.GetType().Namespace == "QSC.QSys.Design.Graphics"
+                && Convert.ToString(Q.TryGet(k, "Label") ?? Q.TryGet(k, "Text")) == match).ToList();
+            if (hits.Count != 1) throw new Exception("graphics: " + hits.Count + " graphics on " + pageName + " have the text '" + match + "' (need exactly one)");
+            var el = hits[0];
+            if ((bool?)g["remove"] == true)
+            {
+                Detach(doc, el);
+                graphicsDone.Add(new JObject { { "page", pageName }, { "removed", match } });
+                continue;
+            }
+            if (g["text"] != null) Q.Set(el, "Label", (string)g["text"]);
+            if (g["x"] != null || g["y"] != null)
+            {
+                var pos = (System.Windows.Point)Q.Get(el, "Position");
+                Q.Set(el, "Position", new System.Windows.Point((double?)g["x"] ?? pos.X, (double?)g["y"] ?? pos.Y));
+            }
+            if (g["w"] != null || g["h"] != null)
+            {
+                var size = (System.Windows.Size)Q.Get(el, "Size");
+                Q.Set(el, "Size", new System.Windows.Size((double?)g["w"] ?? size.Width, (double?)g["h"] ?? size.Height));
+            }
+            StyleGraphic(el, g);
+            graphicsDone.Add(new JObject { { "page", pageName }, { "changed", match } });
+        }
+        // add: [{name, class | plugin_file, page, x, y, properties, script_access, label}] places new blocks; plugin_file
+        // registers a plugin's .lua with Designer's catalog first and places it with its source embedded, as Designer does.
+        // New blocks are written by the save only once attached (AttachAll below).
+        var added = new JArray();
+        foreach (JObject cs in (req["add"] as JArray ?? new JArray()))
+        {
+            var name = (string)cs["name"];
+            if (comps.ContainsKey(name)) throw new Exception("component " + name + " exists");
+            var cls = (string)cs["class"];
+            JObject pluginInfo = null;
+            if (cs["plugin_file"] != null) { pluginInfo = RegisterPlugin(File.ReadAllText((string)cs["plugin_file"])); cls = (string)pluginInfo["class"]; }
+            var c = Q.NewComponent(cls);
+            // A plugin block is saved with the class Plugin.Add registered (no fingerprint). Designer appends the
+            // fingerprint itself when it opens the design (PluginManager.AddPluginComponent, from the embedded source);
+            // setting FPClassName here looks up a class the headless catalog doesn't have and fails on a UI dialog.
+            var props = cs["properties"] as JObject;
+            if (props != null) foreach (var kv in props) Q.SetProp(c, kv.Key, Scalar(kv.Value));
+            Q.Refresh(c);
+            var pageName = (string)cs["page"];
+            var page = Q.L(Q.Get(doc, "Pages")).FirstOrDefault(p => pageName == null || Convert.ToString(Q.Get(p, "Title")) == pageName);
+            if (page == null) throw new Exception("no page " + pageName);
+            Q.Set(c, "Position", new System.Windows.Point((double?)cs["x"] ?? 0, (double?)cs["y"] ?? 0));
+            Q.Call(Q.L(Q.Get(page, "Layers"))[0], "AddChild", c);
+            Q.Set(c, "CodeName", name);
+            Q.Set(c, "UserLabel", (string)cs["label"] ?? name);
+            SetAccess(c, (string)cs["script_access"] ?? "None");
+            comps[name] = c;
+            var row = new JObject { { "component", name }, { "class", Convert.ToString(Q.Get(c, "ClassName")) }, { "code_name", Convert.ToString(Q.Get(c, "CodeName")) } };
+            if (pluginInfo != null) row["plugin"] = pluginInfo;
+            added.Add(row);
+        }
+        // wire: [[from, to]] adds a wire from an output pin to an input pin on the same page (new or existing blocks)
+        var wired = new JArray();
+        var allWires = Q.L(Q.Get(doc, "Pages")).SelectMany(pg => Q.L(Q.Get(pg, "AllChildren"))).Where(k => k.GetType().Name == "Wire").ToList();
+        foreach (JArray w in (req["wire"] as JArray ?? new JArray()))
+        {
+            string from = (string)w[0], to = (string)w[1];
+            var a = ResolvePin(comps, from, "Output");
+            var b = ResolvePin(comps, to, "Input");
+            if (Q.F(a, "Domain").ToString() != Q.F(b, "Domain").ToString())
+                throw new Exception("wire " + from + " -> " + to + ": pin types differ (" + Q.F(a, "Domain") + " vs " + Q.F(b, "Domain") + ")");
+            if (allWires.Any(k => Q.Get(k, "PinA") == b || Q.Get(k, "PinB") == b))
+                throw new Exception("wire " + from + " -> " + to + ": " + to + " already has a wire (unwire it first)");
+            object pa = PageOf(doc, Q.F(a, "Provider")), pb = PageOf(doc, Q.F(b, "Provider"));
+            if (pa != pb) throw new Exception("wire " + from + " -> " + to + " crosses pages; use a Signal Name (labels) instead");
+            var wire = Activator.CreateInstance(Q.T("QSC.QSys.Design.Wire"), true);
+            Q.Set(wire, "PinA", a);
+            Q.Set(wire, "PinB", b);
+            Q.Call(Q.L(Q.Get(pa, "Layers"))[0], "AddChild", wire);
+            allWires.Add(wire);
+            wired.Add(new JArray(from, to));
+        }
+        Step("attach", () => AttachAll(doc));
+        Step("save", () => Save(doc, outPath));
+        return new JObject { { "path", outPath }, { "removed", removed }, { "unwired", unwired }, { "labels", labelled }, { "set", set }, { "graphics", graphicsDone }, { "added", added }, { "wired", wired }, { "removed_with", new JArray(how) } };
+    }
+
+    static void Step(string what, Action a)
+    {
+        try { a(); }
+        catch (Exception e) { var x = e; while (x is System.Reflection.TargetInvocationException && x.InnerException != null) x = x.InnerException; throw new Exception(what + ": " + x.GetType().Name + ": " + x.Message + " @ " + string.Join(" | ", (x.StackTrace ?? "").Split('\n').Where(l => l.Contains("QSC") || l.Contains("QsysHelper")).Take(8).Select(l => l.Trim())), x); }
+    }
+
+    // Registers a plugin's Lua source with Designer's catalog, as its plugin manager does for a file in the plugins
+    // folder (Plugin.Add, then Catalog.Init), and returns the class a placed block takes: "%PLUGIN%_<Id>", which
+    // Designer extends with the source's fingerprint when it opens the design. (C# 5: 9.x compiles this file.)
+    static JObject RegisterPlugin(string script)
+    {
+        var types = LoadedTypes();
+        var pt = types.FirstOrDefault(t => t.Name == "Plugin" && t.GetMethod("GetInfoFingerprint", Q.All) != null);
+        if (pt == null) throw new Exception("Designer's Plugin type (with GetInfoFingerprint) is not loaded");
+        var info = pt.GetMethods(Q.All).First(m => m.Name == "GetInfoFingerprint" && m.GetParameters().Length == 1).Invoke(null, new object[] { script });
+        var id = Convert.ToString(Q.Get(info, "Id"));
+        var fp = Convert.ToString(Q.Get(info, "Fingerprint"));
+        var addM = pt.GetMethods(Q.All).First(m => m.Name == "Add" && m.GetParameters().Length == 1 && m.GetParameters()[0].ParameterType == typeof(string));
+        var added = addM.Invoke(null, new object[] { script }) as string;
+        var catalog = types.FirstOrDefault(t => t.Name == "Catalog" && t.GetMethod("Init", Q.All, null, Type.EmptyTypes, null) != null);
+        if (catalog == null) throw new Exception("Designer's Catalog type (with Init) is not loaded");
+        catalog.GetMethod("Init", Q.All, null, Type.EmptyTypes, null).Invoke(null, null);
+        var prefixField = pt.GetField("PLUGIN_CLASS_NAME_PREFIX", Q.All);
+        var prefix = prefixField != null ? Convert.ToString(prefixField.GetValue(null)) : "%PLUGIN%_";
+        var cls = added != null && added.StartsWith(prefix) ? added : prefix + id;
+        return new JObject { { "id", id }, { "fingerprint", fp }, { "class", cls } };
+    }
+
+    // A schematic text block or group box on a page's layer (build's graphics, edit's graphics.add). A group box
+    // goes behind the blocks: n orders several of them.
+    static object AddGraphic(object layer, JObject gs, int n)
+    {
+        var kind = ((string)gs["type"] ?? "text").ToLowerInvariant();
+        if (kind == "text") return UciText(layer, gs);
+        if (kind != "group_box") throw new Exception("graphic type '" + kind + "' (use text or group_box)");
+        var gb = Activator.CreateInstance(Q.T("QSC.QSys.Design.Graphics.GroupBox"), true);
+        Q.Set(gb, "Label", (string)gs["text"] ?? "");
+        Place(gb, gs);
+        StyleGraphic(gb, gs);
+        Q.Call(layer, "AddChild", gb);
+        var z = gb.GetType().GetProperty("ZOrder", Q.All);   // and below anything added later
+        if (z != null && z.CanWrite) z.SetValue(gb, Convert.ChangeType(-1000 - n, z.PropertyType), null);
+        return gb;
+    }
+
+    static void StyleGraphic(object g, JObject gs)
+    {
+        if (gs["color"] != null) Q.Set(g, "TextColor", Q.C((string)gs["color"]));
+        if (gs["fill"] != null) Q.Set(g, "Fill", Q.C((string)gs["fill"]));
+        if (gs["stroke_color"] != null) Q.Set(g, "StrokeColor", Q.C((string)gs["stroke_color"]));
+        if (gs["font_size"] != null) Q.Set(g, "FontSize", (double)gs["font_size"]);
+    }
+
+    // Snapshot banks: what each captures and which snapshots hold saved data. The saved values are files inside
+    // the design ("controlset.<bank>.snapshot.<n>", "controlset.global.snapshot.<n>") in a compressed format the
+    // engine writes; they're listed by size and checksum (their last 32 characters), not decoded.
+    static JArray SnapshotBanks(object doc)
+    {
+        var files = new Dictionary<string, byte[]>();
+        var cf = Q.TryGet(doc, "CoreFiles");
+        if (cf != null)
+            foreach (var f in Q.L(cf))
+            {
+                var fn = Convert.ToString(Q.TryF(f, "FileName"));
+                var data = Q.TryF(f, "Contents") as byte[];
+                if (fn.StartsWith("controlset.") && data != null) files[fn] = data;
+            }
+        var banks = new JArray();
+        foreach (var b in Q.L(Q.Get(doc, "Snapshots")))
+        {
+            bool global = b.GetType().Name == "GlobalBank";
+            var bj = new JObject { { "name", Convert.ToString(Q.Get(b, "Name")) }, { "global", global },
+                { "count", Convert.ToInt32(Q.Get(b, "Count")) }, { "mode", Convert.ToString(Q.Get(b, "Mode")) } };
+            var al = FieldUp(b, "_EnableAutoLoad"); var asv = FieldUp(b, "_EnableAutoSave"); var ast = FieldUp(b, "_AutoSaveTimeout");
+            if (al != null) bj["autoload"] = (bool)al;
+            if (asv != null) bj["autosave"] = (bool)asv;
+            if (ast != null) bj["autosave_seconds"] = Convert.ToInt32(ast);
+            var comps = new JArray();
+            foreach (var sc in Q.L(Q.Get(b, "Components")))
+            {
+                var dc = Q.TryGet(sc, "DesignComponent");
+                var cj = new JObject { { "component", dc == null ? null : NameOf(dc) }, { "all_controls", Convert.ToBoolean(Q.TryGet(sc, "IsInclusive") ?? false) } };
+                var ctls = new JArray();
+                foreach (var ctl in Q.L(Q.Get(sc, "Controls"))) ctls.Add(Convert.ToString(Q.Get(ctl, "CodeName")));
+                cj["controls"] = ctls;
+                comps.Add(cj);
+            }
+            bj["components"] = comps;
+            string fileKey = global ? "global" : null;
+            var placed = new JArray();
+            foreach (var pc in Q.L(Q.Get(b, "PlacedComponents")))
+            {
+                string page = null;
+                foreach (var pg in Q.L(Q.Get(doc, "Pages")))
+                    if (Q.L(Q.Get(pg, "AllChildren")).Contains(pc)) page = Convert.ToString(Q.Get(pg, "Title"));
+                placed.Add(new JObject { { "name", NameOf(pc) }, { "page", page } });
+                if (fileKey == null) fileKey = Convert.ToString(Q.GetProp(pc, "code_name"));
+            }
+            bj["placed"] = placed;
+            var saved = new JArray();
+            if (fileKey != null)
+                foreach (var kv in files.Where(kv => kv.Key.StartsWith("controlset." + fileKey + ".snapshot.")).OrderBy(kv => kv.Key.Length).ThenBy(kv => kv.Key))
+                {
+                    int n; int.TryParse(kv.Key.Substring(kv.Key.LastIndexOf('.') + 1), out n);
+                    var data = kv.Value;
+                    var tail = data.Length >= 32 ? Encoding.ASCII.GetString(data, data.Length - 32, 32) : "";
+                    saved.Add(new JObject { { "snapshot", n }, { "bytes", data.Length }, { "checksum", tail } });
+                }
+            bj["saved"] = saved;
+            banks.Add(bj);
+        }
+        return banks;
+    }
+
+    // A field by name on the object's class or any base class (private fields of a base aren't found otherwise).
+    static object FieldUp(object o, string name)
+    {
+        for (var t = o.GetType(); t != null; t = t.BaseType)
+        {
+            var f = t.GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly);
+            if (f != null) return f.GetValue(o);
+        }
+        return null;
+    }
+
+    // The schematic page a block sits on.
+    static object PageOf(object doc, object comp)
+    {
+        foreach (var page in Q.L(Q.Get(doc, "Pages")))
+            if (Q.L(Q.Get(page, "AllChildren")).Contains(comp)) return page;
+        throw new Exception("block " + NameOf(comp) + " is on no schematic page");
+    }
+
+    // Every type in the loaded assemblies (a mixed-mode one may load only partly).
+    static List<Type> LoadedTypes()
+    {
+        var list = new List<Type>();
+        foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            try { list.AddRange(a.GetTypes()); }
+            catch (System.Reflection.ReflectionTypeLoadException e) { list.AddRange(e.Types.Where(t => t != null)); }
+            catch { }
+        }
+        return list;
+    }
+
+    // Takes a schematic object off its page: finds the layer that holds it (wires and blocks are added with
+    // AddChild on a page's layer) and removes it there. Returns how.
+    static string Detach(object doc, object o)
+    {
+        var seen = new List<string>();
+        foreach (var page in Q.L(Q.Get(doc, "Pages")))
+            foreach (var layer in Q.L(Q.Get(page, "Layers")))
+            {
+                var kids = Q.TryGet(layer, "Children") ?? Q.TryGet(layer, "AllChildren");
+                if (kids == null || !Q.L(kids).Contains(o)) continue;
+                foreach (var m in new[] { "RemoveChild", "Remove" })
+                {
+                    var mi = layer.GetType().GetMethods(Q.All).FirstOrDefault(x => x.Name == m && x.GetParameters().Length == 1);
+                    if (mi != null) { mi.Invoke(layer, new[] { o }); return layer.GetType().Name + "." + m; }
+                }
+                var rm = kids.GetType().GetMethods(Q.All).FirstOrDefault(x => x.Name == "Remove" && x.GetParameters().Length == 1);
+                if (rm != null) { rm.Invoke(kids, new[] { o }); return layer.GetType().Name + ".Children.Remove"; }
+                seen.AddRange(layer.GetType().GetMethods(Q.All).Select(x => x.Name).Where(x => x.Contains("Remove") || x.Contains("Child")).Distinct());
+            }
+        throw new Exception("cannot remove a " + o.GetType().Name + (seen.Count == 0 ? ": no layer holds it" : "; the layer's methods: " + string.Join(", ", seen)));
     }
 
     // copy: {path, out_path, script_access?} - a copy, optionally with every block's Script Access changed

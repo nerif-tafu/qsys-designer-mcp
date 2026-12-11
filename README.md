@@ -132,7 +132,7 @@ Because it relies on undocumented internals, any Designer update could break it.
 |---|---|
 | Learn | `guide`, `designer_versions`, `probe_components` |
 | Troubleshoot | `check_setup` |
-| Build and check | `build_design`, `read_design`, `check_design` |
+| Build and check | `build_design`, `edit_design`, `read_design`, `diff_designs`, `check_design` |
 | Run | `designer_status`, `open_design`, `close_design`, `emulate_design`, `stop_emulation`, `list_dialogs`, `dialog_button`, `screenshot` |
 | Stored values | `calibrate_values` |
 | Runtime (QRC) | `qrc_status`, `qrc_list_components`, `qrc_get_controls`, `qrc_set_control`, `qrc_named_controls`, `qrc_set_named_control`, `qrc_watch` |
@@ -150,7 +150,7 @@ Because it relies on undocumented internals, any Designer update could break it.
 
 - Emulation has no audio. It can't prove that signal flows, that an AEC converges, or that a gate or limiter acts. Signal paths are checked from the wiring.
 - USB HID call control (Teams/Zoom mute sync) can't be tested in emulation, because the PC side can't be simulated.
-- Snapshots, named controls, signal-name blocks and plugins aren't part of the spec yet. Third-party plugins can't be placed.
+- Snapshot banks are read (what each captures, which snapshots are saved) and kept as saved by `edit_design`, but can't be built or edited, and the saved values aren't decoded: they're in a compressed format the engine writes. Named controls and signal-name blocks aren't part of the spec yet. Plugins are placed from their `.lua` source (`plugin_file`); an encrypted `.qplugx` can't be.
 - Designer must be in English. Only menu and dialog names depend on the language.
 - Tested on Designer 9.13.1 and 10.3.0. Other versions should work, but they use the same undocumented internals, so try them on a copy first.
 
